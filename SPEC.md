@@ -134,6 +134,7 @@ Troca de mensagens entre `background.js` e `host.js` (todas contêm `type`; jobs
 3. **Flags base do `yt-dlp`:**
    - `--js-runtimes node` (ativa o runtime Node.js 22+ para extração).
    - `--newline` (evita `\r` sobrescrevendo linhas no buffer).
+   - `--no-playlist` é obrigatório em todo download iniciado pela extensão. URLs de vídeo podem conter `list=`/Mix, mas devem baixar somente o identificador individual informado por `v=`; URLs puras de `/playlist?list=...` sem identificador individual são rejeitadas com `INVALID_URL`.
    - `--progress-template "download:PROG:%(progress)j"` e `--progress-template "postprocess:POST:%(progress)j"` (prefixos permitem filtrar JSON com segurança e distinguir `"downloading"` de `"merging"`).
    - `--no-simulate` sempre que combinar com `--print "after_move:DONE_PATH:%(filepath)s"` para capturar o caminho final exato.
    - `-P <pasta_downloads>` (Windows: `path.join(os.homedir(), "Downloads")`; Linux: ler `XDG_DOWNLOAD_DIR` se disponível ou usar `path.join(os.homedir(), "Downloads")`).

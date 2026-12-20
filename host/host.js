@@ -1,7 +1,13 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { startDownload } = require("./downloader");
+
 const MAX_INBOUND_BYTES = 64 * 1024 * 1024;
 const MAX_OUTBOUND_BYTES = 1024 * 1024;
+const activeDownloads = new Map();
 
 function encodeFrame(message) {
   const payload = Buffer.from(JSON.stringify(message), "utf8");
@@ -45,18 +51,90 @@ class NativeMessageDecoder {
 }
 
 function createPongMessage() {
+  const binDir = path.join(__dirname, "bin");
+  const ytDlpPath = path.join(binDir, "yt-dlp");
+  const ffmpegPath = path.join(binDir, "ffmpeg");
+  let ytDlpVersion = null;
+  let ffmpegOk = false;
+
+  if (fs.existsSync(ytDlpPath)) {
+    const result = spawnSync(ytDlpPath, ["--version"], {
+      encoding: "utf8",
+      timeout: 5000,
+      shell: false,
+    });
+    if (result.status === 0) ytDlpVersion = result.stdout.trim() || null;
+  }
+
+  if (fs.existsSync(ffmpegPath)) {
+    const result = spawnSync(ffmpegPath, ["-version"], {
+      encoding: "utf8",
+      timeout: 5000,
+      shell: false,
+    });
+    ffmpegOk = result.status === 0;
+  }
+
   return {
     type: "pong",
     hostVersion: "0.1.0",
-    ytDlpVersion: null,
-    ffmpegOk: false,
+    ytDlpVersion,
+    ffmpegOk,
     nodeVersion: process.version,
   };
 }
 
-function routeMessage(message) {
+function routeMessage(message, onMessage = () => {}) {
   if (message && message.type === "ping") {
     return createPongMessage();
+  }
+
+  if (message && message.type === "start") {
+    if (activeDownloads.has(message.id)) {
+      return {
+        type: "error",
+        id: message.id,
+        code: "INTERNAL_ERROR",
+        message: "Ja existe um download ativo.",
+      };
+    }
+
+    try {
+      const download = startDownload({
+        id: message.id,
+        url: message.url,
+        preset: message.preset,
+        onMessage: (response) => {
+          if (response.type === "done" || response.type === "error") {
+            activeDownloads.delete(message.id);
+          }
+          onMessage(response);
+        },
+      });
+      activeDownloads.set(message.id, download);
+      return null;
+    } catch (error) {
+      return {
+        type: "error",
+        id: message.id,
+        code: error.code || "INTERNAL_ERROR",
+        message: error.message,
+      };
+    }
+  }
+
+  if (message && message.type === "cancel") {
+    const download = activeDownloads.get(message.id);
+    if (!download) {
+      return {
+        type: "error",
+        id: message.id,
+        code: "CANCELLED",
+        message: "Nao existe download ativo com este id.",
+      };
+    }
+    download.cancel();
+    return null;
   }
 
   return {
@@ -84,7 +162,8 @@ function startHost() {
 
     for (const message of messages) {
       try {
-        writeFrame(routeMessage(message));
+        const response = routeMessage(message, writeFrame);
+        if (response) writeFrame(response);
       } catch (error) {
         console.error(`Falha ao enviar resposta: ${error.message}`);
       }

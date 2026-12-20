@@ -9,8 +9,35 @@
   <body>
     <main>
       <h1>Video Downloader</h1>
+      <form id="downloadForm">
+        <label for="url">URL</label>
+        <input id="url" name="url" type="url" required placeholder="https://...">
+
+        <label for="preset">Formato</label>
+        <select id="preset" name="preset">
+          <option value="mp4_best">MP4 - melhor qualidade</option>
+          <option value="mp4_1080">MP4 - até 1080p</option>
+          <option value="mp4_720">MP4 - até 720p</option>
+          <option value="mp3">MP3 - áudio</option>
+        </select>
+
+        <button id="startDownload" type="submit">Iniciar download</button>
+      </form>
+
+      <section id="jobSection" hidden>
+        <h2>Download ativo</h2>
+        <progress id="progress" max="100" value="0"></progress>
+        <output id="jobStatus" aria-live="polite"></output>
+        <button id="cancelDownload" type="button">Cancelar</button>
+      </section>
+
       <button id="testConnection" type="button">Testar conexão</button>
-      <output id="status" aria-live="polite">Clique para testar o host.</output>
+      <output id="status" aria-live="polite"></output>
+
+      <section>
+        <h2>Histórico</h2>
+        <ul id="history"></ul>
+      </section>
     </main>
     <script src="popup.js"></script>
   </body>
