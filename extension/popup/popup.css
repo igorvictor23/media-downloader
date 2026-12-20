@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  min-width: 280px;
+  margin: 0;
+  padding: 16px;
+}
+
+main {
+  display: grid;
+  gap: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+button {
+  cursor: pointer;
+  padding: 8px 12px;
+}
+
+output {
+  min-height: 40px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
