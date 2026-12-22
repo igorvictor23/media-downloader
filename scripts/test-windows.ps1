@@ -62,9 +62,13 @@ try {
     throw "Launcher absoluto do manifesto nao existe."
   }
 
-  & reg.exe query "HKCU\Software\Google\Chrome\NativeMessagingHosts\$hostName" /ve | Out-Host
+  $registryOutput = & reg.exe query "HKCU\Software\Google\Chrome\NativeMessagingHosts\$hostName" /ve 2>&1
   if ($LASTEXITCODE -ne 0) {
     throw "Chave temporaria nao foi encontrada no HKCU."
+  }
+  $registryText = $registryOutput -join [Environment]::NewLine
+  if ($registryText -notmatch [regex]::Escape($manifestPath)) {
+    throw "O valor padrao (Default) da chave HKCU nao aponta para o manifesto esperado."
   }
 
   $batPath = Join-Path $tempRoot "host\launchers\host-win.bat"

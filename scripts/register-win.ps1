@@ -47,8 +47,8 @@ $json = $manifest | ConvertTo-Json -Depth 4
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($manifestPath, $json, $utf8NoBom)
 
-$registryPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
-New-Item -Force -Path $registryPath | Out-Null
-Set-ItemProperty -Force -Path $registryPath -Name "" -Value $manifestPath
+$regKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
+New-Item -Path $regKey -Force | Out-Null
+Set-Item -Path $regKey -Value $manifestPath
 
 Write-Output $manifestPath
