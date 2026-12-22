@@ -50,7 +50,7 @@ test("buildArgs usa um array seguro e inclui templates obrigatorios", () => {
   assert.ok(args.includes("download:PROG:%(progress)j"));
   assert.ok(args.includes("postprocess:POST:%(progress)j"));
   assert.ok(args.includes("after_move:DONE_PATH:%(filepath)s"));
-  assert.ok(args.includes("https://example.com/video"));
+  assert.strictEqual(args.at(-1), "https://example.com/video");
 });
 
 test("rejeita URL pura de playlist sem identificador de video", () => {
