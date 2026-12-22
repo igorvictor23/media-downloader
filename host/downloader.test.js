@@ -131,7 +131,7 @@ test("cria invocacao taskkill segura e sem shell", () => {
   const invocation = createTaskkillInvocation(4242);
   assert.equal(invocation.file, "taskkill");
   assert.deepEqual(invocation.args, ["/PID", "4242", "/T", "/F"]);
-  assert.deepEqual(invocation.options, { shell: false });
+  assert.deepEqual(invocation.options, { shell: false, stdio: "ignore" });
 });
 
 test("caminhos com espacos e caracteres acentuados permanecem inteiros", () => {

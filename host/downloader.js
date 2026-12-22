@@ -29,7 +29,7 @@ function createTaskkillInvocation(pid) {
   return {
     file: "taskkill",
     args: ["/PID", String(pid), "/T", "/F"],
-    options: { shell: false },
+    options: { shell: false, stdio: "ignore" },
   };
 }
 
@@ -52,7 +52,22 @@ function cancelProcessTree(child, onError = () => {}) {
     return null;
   }
 
-  taskkill.on("error", onError);
+  let failureReported = false;
+  const reportFailure = (error) => {
+    if (failureReported) return;
+    failureReported = true;
+    onError(error);
+  };
+
+  taskkill.once("error", reportFailure);
+  taskkill.once("close", (code, signal) => {
+    if (code !== 0) {
+      reportFailure(new Error(
+        `taskkill terminou com codigo ${code === null ? "nulo" : code}` +
+          (signal ? ` (sinal ${signal})` : "")
+      ));
+    }
+  });
   return taskkill;
 }
 

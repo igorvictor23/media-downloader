@@ -2,28 +2,92 @@ $ErrorActionPreference = "Stop"
 
 $originalRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $hostName = "com.seuprojeto.test$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-$tempParent = Join-Path ([System.IO.Path]::GetTempPath()) "video downloader ã"
+$tempParent = Join-Path ([System.IO.Path]::GetTempPath()) "video downloader ã $([guid]::NewGuid().ToString('N'))"
 $tempRoot = Join-Path $tempParent "Projeto CI"
 $registryPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$hostName"
+$manifestPath = $null
 $parentPid = $null
 $parentProcess = $null
+$hostProcess = $null
 
 function Read-Exact {
   param(
     [System.IO.Stream]$Stream,
-    [int]$Count
+    [int]$Count,
+    [int]$TimeoutMilliseconds = 10000
   )
 
   $buffer = New-Object byte[] $Count
   $offset = 0
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
   while ($offset -lt $Count) {
-    $read = $Stream.Read($buffer, $offset, $Count - $offset)
+    $remaining = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
+    if ($remaining -le 0) {
+      throw "Timeout aguardando resposta Native Messaging."
+    }
+
+    $readTask = $Stream.ReadAsync($buffer, $offset, $Count - $offset)
+    if (-not $readTask.Wait($remaining)) {
+      throw "Timeout aguardando resposta Native Messaging."
+    }
+
+    $read = $readTask.GetAwaiter().GetResult()
     if ($read -eq 0) {
-      throw "Fim inesperado do stream."
+      throw "Fim inesperado do stream Native Messaging."
     }
     $offset += $read
   }
-  return $buffer
+  return ,$buffer
+}
+
+function Stop-ProcessTree {
+  param(
+    [int]$ProcessId,
+    [switch]$IgnoreFailure
+  )
+
+  if ($ProcessId -le 0) {
+    if (-not $IgnoreFailure) {
+      throw "PID invalido para cleanup de arvore."
+    }
+    return
+  }
+
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = "$env:SystemRoot\System32\taskkill.exe"
+  $startInfo.Arguments = "/PID $ProcessId /T /F"
+  $startInfo.UseShellExecute = $false
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  $startInfo.CreateNoWindow = $true
+
+  $killer = New-Object System.Diagnostics.Process
+  $killer.StartInfo = $startInfo
+  try {
+    if (-not $killer.Start()) {
+      throw "Nao foi possivel iniciar taskkill."
+    }
+
+    $stdoutTask = $killer.StandardOutput.ReadToEndAsync()
+    $stderrTask = $killer.StandardError.ReadToEndAsync()
+    if (-not $killer.WaitForExit(10000)) {
+      $killer.Kill()
+      $killer.WaitForExit(2000) | Out-Null
+      throw "Timeout executando taskkill para PID $ProcessId."
+    }
+
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    if ($killer.ExitCode -ne 0 -and -not $IgnoreFailure) {
+      throw "taskkill falhou para PID ${ProcessId}: $stderr $stdout"
+    }
+  } catch {
+    if (-not $IgnoreFailure) {
+      throw
+    }
+  } finally {
+    $killer.Dispose()
+  }
 }
 
 try {
@@ -35,10 +99,13 @@ try {
   Copy-Item (Join-Path $originalRoot "host\launchers\host-win.bat") (Join-Path $tempRoot "host\launchers\host-win.bat") -Force
   Copy-Item (Join-Path $PSScriptRoot "register-win.ps1") (Join-Path $tempRoot "scripts\register-win.ps1") -Force
 
+  Write-Host "[1/4] register-win.ps1"
   $tempRegister = Join-Path $tempRoot "scripts\register-win.ps1"
   $manifestPath = & $tempRegister -ExtensionId "abcdefghijklmnopabcdefghijklmnop" -HostName $hostName
   $manifestPath = $manifestPath.Trim()
+  Write-Host "[1/4] registro concluido"
 
+  Write-Host "[2/4] validacao JSON/HKCU"
   if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw "Manifesto temporario nao foi criado."
   }
@@ -62,15 +129,13 @@ try {
     throw "Launcher absoluto do manifesto nao existe."
   }
 
-  $registryOutput = & reg.exe query "HKCU\Software\Google\Chrome\NativeMessagingHosts\$hostName" /ve 2>&1
-  if ($LASTEXITCODE -ne 0) {
-    throw "Chave temporaria nao foi encontrada no HKCU."
-  }
-  $registryText = $registryOutput -join [Environment]::NewLine
-  if ($registryText -notmatch [regex]::Escape($manifestPath)) {
+  $registeredManifest = (Get-Item -Path $registryPath).GetValue("")
+  if ($registeredManifest -ne $manifestPath) {
     throw "O valor padrao (Default) da chave HKCU nao aponta para o manifesto esperado."
   }
+  Write-Host "[2/4] JSON sem BOM e valor padrao HKCU validados"
 
+  Write-Host "[3/4] ping via host-win.bat"
   $batPath = Join-Path $tempRoot "host\launchers\host-win.bat"
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
@@ -87,10 +152,9 @@ try {
   if (-not $hostProcess.Start()) {
     throw "Nao foi possivel iniciar o launcher Windows."
   }
+  $stderrTask = $hostProcess.StandardError.ReadToEndAsync()
 
-  $ping = [System.Text.Encoding]::UTF8.GetBytes(
-    '{"type":"ping","parentWindow":"0"}'
-  )
+  $ping = [System.Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
   $header = [BitConverter]::GetBytes([uint32]$ping.Length)
   if (-not [BitConverter]::IsLittleEndian) {
     [Array]::Reverse($header)
@@ -98,28 +162,57 @@ try {
   $hostProcess.StandardInput.BaseStream.Write($header, 0, 4)
   $hostProcess.StandardInput.BaseStream.Write($ping, 0, $ping.Length)
   $hostProcess.StandardInput.BaseStream.Flush()
-
-  $responseHeader = Read-Exact $hostProcess.StandardOutput.BaseStream 4
-  $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
-  if ($responseLength -lt 1 -or $responseLength -gt 1048576) {
-    throw "Tamanho de resposta Native Messaging invalido."
-  }
-  $responsePayload = Read-Exact $hostProcess.StandardOutput.BaseStream ([int]$responseLength)
-  $response = [System.Text.Encoding]::UTF8.GetString($responsePayload) | ConvertFrom-Json
-
-  if ($response.type -ne "pong") {
-    throw "Resposta do launcher nao foi pong."
-  }
-
-  $stderr = $hostProcess.StandardError.ReadToEnd()
-  if ($stderr) {
-    throw "Launcher escreveu diagnostico em stderr no teste: $stderr"
-  }
-
   $hostProcess.StandardInput.Close()
-  $hostProcess.WaitForExit(5000) | Out-Null
-  $hostProcess.Dispose()
 
+  try {
+    $responseHeader = Read-Exact $hostProcess.StandardOutput.BaseStream 4 10000
+    $responseLength = [BitConverter]::ToUInt32($responseHeader, 0)
+    if ($responseLength -lt 1 -or $responseLength -gt 1048576) {
+      throw "Tamanho de resposta Native Messaging invalido."
+    }
+    $responsePayload = Read-Exact $hostProcess.StandardOutput.BaseStream ([int]$responseLength) 10000
+    $response = [System.Text.Encoding]::UTF8.GetString($responsePayload) | ConvertFrom-Json
+
+    if ($response.type -ne "pong") {
+      throw "Resposta do launcher nao foi pong."
+    }
+    if (-not $hostProcess.WaitForExit(10000)) {
+      throw "Timeout aguardando encerramento do host apos EOF."
+    }
+
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    if ($stderr) {
+      throw "Launcher escreveu diagnostico em stderr: $stderr"
+    }
+    if ($hostProcess.StandardOutput.BaseStream.ReadByte() -ne -1) {
+      throw "stdout contem bytes extras apos o frame pong."
+    }
+  } catch {
+    $pingError = $_.Exception.Message
+    Stop-ProcessTree -ProcessId $hostProcess.Id -IgnoreFailure
+    if (-not $hostProcess.WaitForExit(5000)) {
+      $pingError += "; o processo host ainda nao encerrou apos taskkill."
+    }
+    $stderr = ""
+    if ($stderrTask.Wait(1000)) {
+      $stderr = $stderrTask.GetAwaiter().GetResult()
+    } else {
+      $stderr = "stderr permaneceu aberto apos taskkill."
+    }
+    throw "$pingError; stderr: $stderr"
+  } finally {
+    if ($hostProcess -and -not $hostProcess.HasExited) {
+      Stop-ProcessTree -ProcessId $hostProcess.Id -IgnoreFailure
+      $hostProcess.WaitForExit(5000) | Out-Null
+    }
+    if ($hostProcess) {
+      $hostProcess.Dispose()
+      $hostProcess = $null
+    }
+  }
+  Write-Host "[3/4] ping Native Messaging validado"
+
+  Write-Host "[4/4] cancelamento/taskkill"
   $childPidFile = Join-Path $tempRoot "process-tree-child.pid"
   $parentCode = @"
 const fs = require("node:fs");
@@ -134,15 +227,20 @@ setInterval(() => {}, 1000);
     $parentCode,
     (New-Object System.Text.UTF8Encoding($false))
   )
+  $parentStdout = Join-Path $tempRoot "process-parent.stdout"
+  $parentStderr = Join-Path $tempRoot "process-parent.stderr"
   $parentProcess = Start-Process -FilePath "node" -ArgumentList @(
     "`"$parentScript`"",
     "`"$childPidFile`""
-  ) -PassThru -WindowStyle Hidden
+  ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $parentStdout -RedirectStandardError $parentStderr
   $parentPid = $parentProcess.Id
-  Start-Sleep -Milliseconds 500
 
+  $pidDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  while (-not (Test-Path -LiteralPath $childPidFile) -and [DateTime]::UtcNow -lt $pidDeadline) {
+    Start-Sleep -Milliseconds 100
+  }
   if (-not (Test-Path -LiteralPath $childPidFile)) {
-    throw "PID do processo descendente nao foi criado."
+    throw "Timeout aguardando PID do processo descendente."
   }
   $childPid = [int](Get-Content -LiteralPath $childPidFile -Raw)
 
@@ -155,42 +253,70 @@ d.cancelProcessTree(child, (error) => {
 });
 "@
   $downloaderPath = Join-Path $tempRoot "host\downloader.js"
-$cancelScript = Join-Path $tempRoot "process-cancel.js"
-[System.IO.File]::WriteAllText(
-  $cancelScript,
-  $cancelCode,
-  (New-Object System.Text.UTF8Encoding($false))
-)
+  $cancelScript = Join-Path $tempRoot "process-cancel.js"
+  [System.IO.File]::WriteAllText(
+    $cancelScript,
+    $cancelCode,
+    (New-Object System.Text.UTF8Encoding($false))
+  )
+  $cancelStdout = Join-Path $tempRoot "process-cancel.stdout"
+  $cancelStderr = Join-Path $tempRoot "process-cancel.stderr"
   $cancelProcess = Start-Process -FilePath "node" -ArgumentList @(
-  "`"$cancelScript`"",
+    "`"$cancelScript`"",
     "`"$downloaderPath`"",
     $parentPid
-  ) -PassThru -Wait -WindowStyle Hidden
+  ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $cancelStdout -RedirectStandardError $cancelStderr
+  if (-not $cancelProcess.WaitForExit(15000)) {
+    Stop-ProcessTree -ProcessId $cancelProcess.Id -IgnoreFailure
+    $cancelProcess.WaitForExit(5000) | Out-Null
+    throw "Timeout aguardando a rotina taskkill."
+  }
   if ($cancelProcess.ExitCode -ne 0) {
-    throw "taskkill no processo de teste retornou erro."
+    $cancelError = Get-Content -LiteralPath $cancelStderr -Raw -ErrorAction SilentlyContinue
+    throw "taskkill no processo de teste retornou erro: $cancelError"
   }
-  Start-Sleep -Milliseconds 1200
 
-  foreach ($pidToCheck in @($parentPid, $childPid)) {
-    $alive = Get-CimInstance Win32_Process -Filter "ProcessId = $pidToCheck" -ErrorAction SilentlyContinue
-    if ($alive) {
-      throw "Processo de teste permanece ativo: $pidToCheck"
+  $treeDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  do {
+    $parentAlive = Get-CimInstance Win32_Process -Filter "ProcessId = $parentPid" -ErrorAction SilentlyContinue
+    $childAlive = Get-CimInstance Win32_Process -Filter "ProcessId = $childPid" -ErrorAction SilentlyContinue
+    if (-not $parentAlive -and -not $childAlive) {
+      break
     }
-  }
+    Start-Sleep -Milliseconds 200
+  } while ([DateTime]::UtcNow -lt $treeDeadline)
 
-  Write-Output "Windows integration smoke test passed."
+  if ($parentAlive -or $childAlive) {
+    throw "Processo pai ou descendente permaneceu ativo apos taskkill."
+  }
+  if (-not $parentProcess.WaitForExit(5000)) {
+    throw "Timeout confirmando encerramento do processo pai."
+  }
+  Write-Host "[4/4] processo pai e descendente encerrados"
+
+  Write-Host "Windows integration smoke test passed."
 }
 finally {
+  Write-Host "[cleanup] limpeza"
+  if ($hostProcess -and -not $hostProcess.HasExited) {
+    Stop-ProcessTree -ProcessId $hostProcess.Id -IgnoreFailure
+    $hostProcess.WaitForExit(5000) | Out-Null
+  }
   if ($parentProcess -and -not $parentProcess.HasExited) {
-    & taskkill.exe /PID $parentPid /T /F | Out-Null
+    Stop-ProcessTree -ProcessId $parentPid -IgnoreFailure
+    $parentProcess.WaitForExit(5000) | Out-Null
   }
   if (Test-Path -LiteralPath $registryPath) {
-    Remove-Item -Recurse -Force -LiteralPath $registryPath
+    & reg.exe delete "HKCU\Software\Google\Chrome\NativeMessagingHosts\$hostName" /f | Out-Null
+  }
+  if ($manifestPath -and (Test-Path -LiteralPath $manifestPath)) {
+    Remove-Item -LiteralPath $manifestPath -Force -Confirm:$false
   }
   if (Test-Path -LiteralPath $tempRoot) {
-    Remove-Item -Recurse -Force -LiteralPath $tempRoot
+    Remove-Item -LiteralPath $tempRoot -Recurse -Force -Confirm:$false
   }
   if (Test-Path -LiteralPath $tempParent) {
-    Remove-Item -Recurse -Force -LiteralPath $tempParent
+    Remove-Item -LiteralPath $tempParent -Recurse -Force -Confirm:$false
   }
+  Write-Host "[cleanup] concluida"
 }

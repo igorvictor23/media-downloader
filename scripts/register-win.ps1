@@ -49,6 +49,6 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $regKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
 New-Item -Path $regKey -Force | Out-Null
-Set-Item -Path $regKey -Value $manifestPath
+Set-Item -Path $regKey -Value $manifestPath | Out-Null
 
 Write-Output $manifestPath
