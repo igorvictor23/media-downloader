@@ -7,6 +7,9 @@ const {
   parseOutputLine,
   ProgressThrottle,
   formatDownloadError,
+  resolveExecutableNames,
+  buildChildEnvironment,
+  createTaskkillInvocation,
 } = require("./downloader.js");
 
 test("aceita URLs HTTP e HTTPS", () => {
@@ -97,6 +100,44 @@ test("trunca mensagens uteis e usa fallback generico sem linhas uteis", () => {
     ),
     "O yt-dlp terminou com erro (codigo de saida 8)."
   );
+});
+
+test("resolve nomes .exe e mantém nomes sem sufixo no Linux", () => {
+  assert.deepEqual(resolveExecutableNames("win32"), {
+    ytDlp: "yt-dlp.exe",
+    ffmpeg: "ffmpeg.exe",
+    node: "node.exe",
+  });
+  assert.deepEqual(resolveExecutableNames("linux"), {
+    ytDlp: "yt-dlp",
+    ffmpeg: "ffmpeg",
+    node: "node",
+  });
+});
+
+test("constroi PATH filho Windows com delimitador ponto-e-virgula", () => {
+  const binDir = "C:\\Área de Trabalho\\video downloader\\host\\bin";
+  const env = buildChildEnvironment(
+    binDir,
+    { PATH: "C:\\Windows\\System32" },
+    "win32"
+  );
+
+  assert.equal(env.PATH, `${binDir};C:\\Windows\\System32`);
+  assert.equal(env.PATH.includes("C:\\Windows\\System32"), true);
+});
+
+test("cria invocacao taskkill segura e sem shell", () => {
+  const invocation = createTaskkillInvocation(4242);
+  assert.equal(invocation.file, "taskkill");
+  assert.deepEqual(invocation.args, ["/PID", "4242", "/T", "/F"]);
+  assert.deepEqual(invocation.options, { shell: false });
+});
+
+test("caminhos com espacos e caracteres acentuados permanecem inteiros", () => {
+  const binDir = "C:\\Users\\Igor Silva\\Downloads Vídeos\\host\\bin";
+  const env = buildChildEnvironment(binDir, { PATH: "C:\\Windows" }, "win32");
+  assert.equal(env.PATH.startsWith(binDir + ";"), true);
 });
 
 test("parseOutputLine interpreta progresso, pos-processamento e caminho final", () => {

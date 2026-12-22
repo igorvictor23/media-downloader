@@ -8,6 +8,54 @@ const { spawn } = require("node:child_process");
 const PRESETS = new Set(["mp4_best", "mp4_1080", "mp4_720", "mp3"]);
 const THROTTLE_MS = 300;
 
+function resolveExecutableNames(platform = process.platform) {
+  const suffix = platform === "win32" ? ".exe" : "";
+  return {
+    ytDlp: `yt-dlp${suffix}`,
+    ffmpeg: `ffmpeg${suffix}`,
+    node: `node${suffix}`,
+  };
+}
+
+function buildChildEnvironment(binDir, baseEnv = process.env, platform = process.platform) {
+  const delimiter = platform === "win32" ? ";" : path.delimiter;
+  return {
+    ...baseEnv,
+    PATH: `${binDir}${delimiter}${baseEnv.PATH || ""}`,
+  };
+}
+
+function createTaskkillInvocation(pid) {
+  return {
+    file: "taskkill",
+    args: ["/PID", String(pid), "/T", "/F"],
+    options: { shell: false },
+  };
+}
+
+function cancelProcessTree(child, onError = () => {}) {
+  if (!child || !Number.isInteger(child.pid)) {
+    onError(new Error("PID do processo invalido."));
+    return null;
+  }
+
+  const invocation = createTaskkillInvocation(child.pid);
+  let taskkill;
+  try {
+    taskkill = spawn(
+      invocation.file,
+      invocation.args,
+      invocation.options
+    );
+  } catch (error) {
+    onError(error);
+    return null;
+  }
+
+  taskkill.on("error", onError);
+  return taskkill;
+}
+
 function validateInput(url, preset) {
   let parsed;
   try {
@@ -208,9 +256,10 @@ function startDownload({ id, url, preset, onMessage }) {
   validateInput(url, preset);
 
   const binDir = path.join(__dirname, "bin");
-  const ytDlpPath = path.join(binDir, "yt-dlp");
-  const ffmpegPath = path.join(binDir, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
-  const nodePath = path.join(binDir, process.platform === "win32" ? "node.exe" : "node");
+  const executableNames = resolveExecutableNames();
+  const ytDlpPath = path.join(binDir, executableNames.ytDlp);
+  const ffmpegPath = path.join(binDir, executableNames.ffmpeg);
+  const nodePath = path.join(binDir, executableNames.node);
 
   for (const executable of [ytDlpPath, ffmpegPath, nodePath]) {
     if (!fs.existsSync(executable)) {
@@ -220,10 +269,7 @@ function startDownload({ id, url, preset, onMessage }) {
     }
   }
 
-  const env = {
-    ...process.env,
-    PATH: `${binDir}${path.delimiter}${process.env.PATH || ""}`,
-  };
+  const env = buildChildEnvironment(binDir);
 
   let child;
   try {
@@ -321,7 +367,17 @@ function startDownload({ id, url, preset, onMessage }) {
     if (cancelled || child.exitCode !== null) return;
     cancelled = true;
 
-    if (process.platform === "win32") return;
+    if (process.platform === "win32") {
+      cancelProcessTree(child, (error) => {
+        onMessage({
+          type: "error",
+          id,
+          code: "DOWNLOAD_FAILED",
+          message: `Falha ao cancelar a arvore do processo: ${error.message}`,
+        });
+      });
+      return;
+    }
 
     try {
       process.kill(-child.pid, "SIGTERM");
@@ -349,5 +405,9 @@ module.exports = {
   parseOutputLine,
   ProgressThrottle,
   formatDownloadError,
+  resolveExecutableNames,
+  buildChildEnvironment,
+  createTaskkillInvocation,
+  cancelProcessTree,
   startDownload,
 };

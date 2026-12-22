@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { startDownload } = require("./downloader");
+const { startDownload, resolveExecutableNames } = require("./downloader");
 
 const MAX_INBOUND_BYTES = 64 * 1024 * 1024;
 const MAX_OUTBOUND_BYTES = 1024 * 1024;
@@ -52,8 +52,9 @@ class NativeMessageDecoder {
 
 function createPongMessage() {
   const binDir = path.join(__dirname, "bin");
-  const ytDlpPath = path.join(binDir, "yt-dlp");
-  const ffmpegPath = path.join(binDir, "ffmpeg");
+  const executableNames = resolveExecutableNames();
+  const ytDlpPath = path.join(binDir, executableNames.ytDlp);
+  const ffmpegPath = path.join(binDir, executableNames.ffmpeg);
   let ytDlpVersion = null;
   let ffmpegOk = false;
 
