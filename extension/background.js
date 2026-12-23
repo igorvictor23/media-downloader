@@ -3,6 +3,14 @@
 const HOST_NAME = "com.seuprojeto.downloader";
 let port = null;
 let pendingPing = null;
+const ALLOWED_PRESETS = new Set([
+  "mp4_best",
+  "mp4_1080",
+  "mp4_720",
+  "mp4_480",
+  "mp4_video_only",
+  "mp3",
+]);
 
 function readState() {
   return chrome.storage.local.get({
@@ -117,6 +125,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "start") {
     (async () => {
       try {
+        if (!ALLOWED_PRESETS.has(message.preset)) {
+          sendResponse({
+            type: "error",
+            code: "INVALID_PRESET",
+            message: "Preset de download invalido.",
+          });
+          return;
+        }
+
         const state = await readState();
         if (state.downloadJob) {
           sendResponse({

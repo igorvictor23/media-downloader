@@ -10,6 +10,8 @@ const {
   resolveExecutableNames,
   buildChildEnvironment,
   createTaskkillInvocation,
+  buildFFmpegArgs,
+  buildVideoOnlyDestination,
 } = require("./downloader.js");
 
 test("aceita URLs HTTP e HTTPS", () => {
@@ -28,8 +30,15 @@ test("rejeita URL invalida e protocolo nao suportado", () => {
   );
 });
 
-test("aceita os quatro presets e rejeita preset desconhecido", () => {
-  for (const preset of ["mp4_best", "mp4_1080", "mp4_720", "mp3"]) {
+test("aceita os seis presets e rejeita preset desconhecido", () => {
+  for (const preset of [
+    "mp4_best",
+    "mp4_1080",
+    "mp4_720",
+    "mp4_480",
+    "mp4_video_only",
+    "mp3",
+  ]) {
     assert.doesNotThrow(() => validateInput("https://example.com/video", preset));
   }
 
@@ -51,6 +60,87 @@ test("buildArgs usa um array seguro e inclui templates obrigatorios", () => {
   assert.ok(args.includes("postprocess:POST:%(progress)j"));
   assert.ok(args.includes("after_move:DONE_PATH:%(filepath)s"));
   assert.strictEqual(args.at(-1), "https://example.com/video");
+});
+
+test("buildArgs gera somente argumentos estaticos para cada preset", () => {
+  const url = "https://example.com/video";
+  const cases = {
+    mp4_best: [
+      "-S", "acodec:m4a",
+      "-f", "bv*+ba/b",
+      "--merge-output-format", "mp4",
+      "--remux-video", "mp4",
+    ],
+    mp4_1080: [
+      "-S", "vcodec:h264,acodec:m4a",
+      "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
+      "--merge-output-format", "mp4",
+      "--remux-video", "mp4",
+    ],
+    mp4_720: [
+      "-S", "vcodec:h264,acodec:m4a",
+      "-f", "bv*[height<=720]+ba/b[height<=720]/b",
+      "--merge-output-format", "mp4",
+      "--remux-video", "mp4",
+    ],
+    mp4_480: [
+      "-S", "vcodec:h264,acodec:m4a",
+      "-f", "bv*[height<=480]+ba/b[height<=480]/b",
+      "--merge-output-format", "mp4",
+      "--remux-video", "mp4",
+    ],
+    mp4_video_only: [
+      "-S", "vcodec:h264",
+      "-f", "bv[vcodec^=avc1]/bv/b",
+    ],
+  };
+
+  for (const [preset, expectedArgs] of Object.entries(cases)) {
+    const args = buildArgs(url, preset);
+    for (let index = 0; index < expectedArgs.length; index += 1) {
+      assert.equal(args.includes(expectedArgs[index]), true);
+    }
+  }
+
+  const mp3Args = buildArgs(url, "mp3");
+  assert.ok(mp3Args.includes("-x"));
+  assert.ok(mp3Args.includes("--audio-format"));
+  assert.ok(mp3Args.includes("mp3"));
+});
+
+test("buildFFmpegArgs usa os argumentos seguros de remocao de audio", () => {
+  const args = buildFFmpegArgs(
+    "/tmp/video.webm",
+    "/tmp/video.tmp.mp4"
+  );
+  assert.deepEqual(args, [
+    "-y",
+    "-i",
+    "/tmp/video.webm",
+    "-map",
+    "0:v:0",
+    "-c:v",
+    "copy",
+    "-an",
+    "/tmp/video.tmp.mp4",
+  ]);
+});
+
+test("buildVideoOnlyDestination cria destino mp4 sem colisao", () => {
+  assert.equal(
+    buildVideoOnlyDestination("/tmp/video.mp4"),
+    "/tmp/video.mp4"
+  );
+  assert.equal(
+    buildVideoOnlyDestination("/tmp/new-video.webm", {
+      "/tmp/new-video.mp4": true,
+    }),
+    "/tmp/new-video-2.mp4"
+  );
+  assert.equal(
+    buildVideoOnlyDestination("/tmp/video.with.dots.mkv"),
+    "/tmp/video.with.dots.mp4"
+  );
 });
 
 test("rejeita URL pura de playlist sem identificador de video", () => {
@@ -90,7 +180,12 @@ test("filtra progresso no erro, prioriza ERROR e limita a mensagem", () => {
 
 test("trunca mensagens uteis e usa fallback generico sem linhas uteis", () => {
   const longError = `ERROR: ${"x".repeat(260)}`;
-  assert.equal(formatDownloadError("", longError, 2).length, 200);
+  assert.ok(formatDownloadError("", longError, 2).length <= 500);
+
+  const usefulBeyond200 = `ERROR: ${"x".repeat(250)}palavra-util`;
+  const truncated = formatDownloadError("", usefulBeyond200, 2);
+  assert.ok(truncated.length <= 500);
+  assert.ok(truncated.includes("palavra-util"));
 
   assert.equal(
     formatDownloadError(
@@ -168,6 +263,43 @@ test("parseOutputLine interpreta progresso, pos-processamento e caminho final", 
   assert.deepEqual(
     parseOutputLine("DONE_PATH:/home/igor/Vídeos/video.mp4"),
     { type: "done_path", savedPath: "/home/igor/Vídeos/video.mp4" }
+  );
+});
+
+test("parseOutputLine usa tamanho estimado e prioriza total real", () => {
+  assert.equal(
+    parseOutputLine(
+      'PROG:{"downloaded_bytes":25,"total_bytes_estimate":100}'
+    )?.percent,
+    25
+  );
+  assert.equal(
+    parseOutputLine(
+      'PROG:{"downloaded_bytes":25,"total_bytes":200,"total_bytes_estimate":100}'
+    )?.percent,
+    12.5
+  );
+  assert.equal(
+    parseOutputLine(
+      'PROG:{"downloaded_bytes":25,"total_bytes":0,"total_bytes_estimate":100}'
+    )?.percent,
+    25
+  );
+  assert.equal(
+    parseOutputLine(
+      'PROG:{"downloaded_bytes":"25","total_bytes":"invalid","total_bytes_estimate":"100"}'
+    )?.percent,
+    25
+  );
+  assert.equal(
+    parseOutputLine('PROG:{"downloaded_bytes":25,"total_bytes":0,"total_bytes_estimate":0}') ,
+    null
+  );
+  assert.equal(
+    parseOutputLine(
+      'PROG:{"percent":null,"downloaded_bytes":40,"total_bytes":100}'
+    )?.percent,
+    40
   );
 });
 
