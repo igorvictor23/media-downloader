@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import styles from "./App.module.css";
 
 const PRESETS = [
-  { value: "mp4_best", label: "MP4 · melhor qualidade" },
-  { value: "mp4_1080", label: "MP4 · até 1080p" },
-  { value: "mp4_720", label: "MP4 · até 720p" },
-  { value: "mp3", label: "MP3 · somente áudio" },
+  { group: "Vídeo (MP4)", value: "mp4_best", label: "Melhor qualidade" },
+  { group: "Vídeo (MP4)", value: "mp4_1080", label: "Até 1080p" },
+  { group: "Vídeo (MP4)", value: "mp4_720", label: "Até 720p" },
+  { group: "Vídeo (MP4)", value: "mp4_480", label: "Até 480p" },
+  { group: "Vídeo (MP4)", value: "mp4_video_only", label: "Somente vídeo" },
+  { group: "Áudio", value: "mp3", label: "MP3" },
 ];
 
 const EMPTY_STATE = {
@@ -520,8 +522,12 @@ function App() {
                 onChange={(event) => setPreset(event.target.value)}
                 disabled={Boolean(job)}
               >
-                {PRESETS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
+                {["Vídeo (MP4)", "Áudio"].map((group) => (
+                  <optgroup key={group} label={group}>
+                    {PRESETS.filter((option) => option.group === group).map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
