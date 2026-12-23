@@ -1,4 +1,6 @@
 host/bin/
 .agents
+node_modules/
+extension/popup/dist/
 PLAN.md
 SPEC.md

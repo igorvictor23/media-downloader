@@ -5,10 +5,11 @@
   "description": "Interface mínima para testar a conexão com o host local.",
   "permissions": [
     "nativeMessaging",
-    "storage"
+    "storage",
+    "activeTab"
   ],
   "action": {
-    "default_popup": "popup/popup.html"
+    "default_popup": "popup/dist/index.html"
   },
   "background": {
     "service_worker": "background.js"
