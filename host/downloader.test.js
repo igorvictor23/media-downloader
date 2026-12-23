@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const test = require("node:test");
 
 const {
@@ -127,19 +128,21 @@ test("buildFFmpegArgs usa os argumentos seguros de remocao de audio", () => {
 });
 
 test("buildVideoOnlyDestination cria destino mp4 sem colisao", () => {
+  const tempPath = (...segments) => path.join("tmp", ...segments);
+
   assert.equal(
-    buildVideoOnlyDestination("/tmp/video.mp4"),
-    "/tmp/video.mp4"
+    buildVideoOnlyDestination(tempPath("video.mp4")),
+    tempPath("video.mp4")
   );
   assert.equal(
-    buildVideoOnlyDestination("/tmp/new-video.webm", {
-      "/tmp/new-video.mp4": true,
+    buildVideoOnlyDestination(tempPath("new-video.webm"), {
+      [tempPath("new-video.mp4")]: true,
     }),
-    "/tmp/new-video-2.mp4"
+    tempPath("new-video-2.mp4")
   );
   assert.equal(
-    buildVideoOnlyDestination("/tmp/video.with.dots.mkv"),
-    "/tmp/video.with.dots.mp4"
+    buildVideoOnlyDestination(tempPath("video.with.dots.mkv")),
+    tempPath("video.with.dots.mp4")
   );
 });
 
