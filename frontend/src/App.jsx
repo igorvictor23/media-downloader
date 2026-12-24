@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import styles from "./App.module.css";
 
+export const THEME_STORAGE_KEY = "downframe-theme";
+export const THEME_OPTIONS = ["system", "light", "dark"];
+
 const PRESETS = [
   { group: "Vídeo (MP4)", value: "mp4_best", label: "Melhor qualidade" },
   { group: "Vídeo (MP4)", value: "mp4_1080", label: "Até 1080p" },
@@ -138,7 +141,8 @@ function historyStatus(item) {
   return "Não foi possível baixar";
 }
 
-function App() {
+function App({ initialTheme = "system" }) {
+  const [theme, setTheme] = useState(initialTheme);
   const [url, setUrl] = useState("");
   const [preset, setPreset] = useState("mp4_best");
   const [state, setState] = useState(EMPTY_STATE);
@@ -148,6 +152,7 @@ function App() {
   });
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState("");
+  const [progressPaused, setProgressPaused] = useState(false);
   const hasEditedUrl = useRef(false);
   const storageRevision = useRef(0);
   const resultTimer = useRef(null);
@@ -175,6 +180,25 @@ function App() {
   const transferredSize = formatByteCount(progressMetrics?.downloadedBytes);
   const totalSize = formatByteCount(progressMetrics?.totalBytes);
   const hadActiveJob = useRef(false);
+
+  useEffect(() => {
+    setProgressPaused(false);
+  }, [job?.id]);
+
+  function chooseTheme(nextTheme) {
+    if (!THEME_OPTIONS.includes(nextTheme)) return;
+
+    setTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+      setHostMessage({
+        tone: "warning",
+        text: "Tema aplicado, mas a preferência não pôde ser salva.",
+      });
+    }
+  }
 
   function clearResultTimer() {
     if (resultTimer.current?.timeoutId) {
@@ -436,29 +460,70 @@ function App() {
   return (
     <main className={styles.popup}>
       <header className={styles.header}>
-        <div className={styles.brand}>
-          <span className={styles.brandMark} aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <path d="M7 5.5h18a2.5 2.5 0 0 1 2.5 2.5v16a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 24V8A2.5 2.5 0 0 1 7 5.5Z" />
-              <path d="M11 6v20M21 6v20" />
-              <path className={styles.markAccent} d="m14 12 6 4-6 4v-8Z" />
-            </svg>
-          </span>
-          <div>
-            <p className={styles.brandName}>Frame</p>
-            <p className={styles.brandCaption}>Downloads locais</p>
+        <div className={styles.headerMain}>
+          <div className={styles.brand}>
+            <span className={styles.brandMark} aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M7 5.5h18a2.5 2.5 0 0 1 2.5 2.5v16a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 24V8A2.5 2.5 0 0 1 7 5.5Z" />
+                <path d="M11 6v20M21 6v20" />
+                <path className={styles.markAccent} d="m14 12 6 4-6 4v-8Z" />
+              </svg>
+            </span>
+            <p className={styles.brandName}>DownFrame</p>
           </div>
         </div>
-        <button
-          className={styles.connectionButton}
-          type="button"
-          onClick={testConnection}
-          disabled={Boolean(job) || busy === "ping"}
-          aria-label="Testar conexão com o host local"
-        >
-          <span className={styles.connectionDot} data-tone={hostMessage.tone} />
-          {busy === "ping" ? "Testando" : "Testar host"}
-        </button>
+        <div className={styles.themeRow}>
+          <button
+            className={styles.connectionButton}
+            type="button"
+            onClick={testConnection}
+            disabled={Boolean(job) || busy === "ping"}
+            aria-label="Testar conexão com o host local"
+          >
+            <span className={styles.connectionDot} data-tone={hostMessage.tone} />
+            {busy === "ping" ? "Testando" : "Testar host"}
+          </button>
+          <div className={styles.themePicker} role="group" aria-label="Tema da interface">
+            <button
+              className={styles.themeButton}
+              type="button"
+              aria-label="Usar tema do sistema"
+              aria-pressed={theme === "system"}
+              title="Sistema"
+              onClick={() => chooseTheme("system")}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="2.5" y="3" width="15" height="10.5" rx="1.5" />
+                <path d="M7 17h6m-3-3.5V17" />
+              </svg>
+            </button>
+            <button
+              className={styles.themeButton}
+              type="button"
+              aria-label="Usar tema claro"
+              aria-pressed={theme === "light"}
+              title="Claro"
+              onClick={() => chooseTheme("light")}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="3.2" />
+                <path d="M10 1.8v2m0 12.4v2m8.2-8.2h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" />
+              </svg>
+            </button>
+            <button
+              className={styles.themeButton}
+              type="button"
+              aria-label="Usar tema escuro"
+              aria-pressed={theme === "dark"}
+              title="Escuro"
+              onClick={() => chooseTheme("dark")}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M16.8 12.2A7 7 0 0 1 7.8 3.2a7.1 7.1 0 1 0 9 9Z" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </header>
 
       <div
@@ -473,7 +538,6 @@ function App() {
       <section className={styles.captureSection} aria-labelledby="capture-title">
         <div className={styles.sectionHeading}>
           <h1 id="capture-title">Adicionar vídeo</h1>
-          <p>O arquivo fica no seu dispositivo.</p>
         </div>
 
         <form className={styles.form} onSubmit={startDownload} noValidate>
@@ -488,6 +552,9 @@ function App() {
               type="text"
               inputMode="url"
               autoComplete="url"
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               placeholder="Cole ou digite uma URL"
               value={url}
               onChange={(event) => {
@@ -560,6 +627,7 @@ function App() {
           <div
             className={styles.progressTrack}
             data-indeterminate={!determinateProgress}
+            data-paused={progressPaused}
             role="progressbar"
             aria-label="Progresso do download"
             aria-valuetext={determinateProgress
@@ -573,7 +641,6 @@ function App() {
               className={styles.progressFill}
               style={determinateProgress ? { width: `${progress}%` } : undefined}
             />
-            <span className={styles.progressTicks} aria-hidden="true" />
           </div>
           <div className={styles.jobFooter}>
             <span>
@@ -584,6 +651,16 @@ function App() {
               {totalSize && ` de ${totalSize}`}
             </span>
             {job.eta && <span>Restam {job.eta}</span>}
+            {!determinateProgress && (
+              <button
+                className={styles.progressPause}
+                type="button"
+                aria-pressed={progressPaused}
+                onClick={() => setProgressPaused((paused) => !paused)}
+              >
+                {progressPaused ? "Retomar animação" : "Pausar animação"}
+              </button>
+            )}
           </div>
           <button
             className={styles.cancelButton}
@@ -608,7 +685,7 @@ function App() {
           onMouseLeave={resumeResultTimer}
         >
           <span className={styles.resultGlyph} aria-hidden="true">
-            {latestResult.status === "done" ? "✓" : latestResult.code === "CANCELLED" ? "—" : "!"}
+          {latestResult.status === "done" ? "✓" : latestResult.code === "CANCELLED" ? "×" : "!"}
           </span>
           <div className={styles.resultCopy}>
             <h2>{historyStatus(latestResult)}</h2>
@@ -650,7 +727,6 @@ function App() {
         </section>
       ) : (
         <section className={styles.idleSection} aria-live="polite">
-          <span className={styles.idlePulse} aria-hidden="true" />
           <p>Pronto para receber um link</p>
         </section>
       )}
@@ -696,10 +772,6 @@ function App() {
           </ul>
         )}
       </section>
-
-      <footer className={styles.footer}>
-        <span>O processamento acontece neste dispositivo.</span>
-      </footer>
     </main>
   );
 }
