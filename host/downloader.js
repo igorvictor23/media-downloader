@@ -160,6 +160,7 @@ function buildArgs(url, preset) {
 
   const args = [
     "--js-runtimes", "node",
+    "--progress",
     "--newline",
     "--no-playlist",
     "--progress-template", "download:PROG:%(progress)j",

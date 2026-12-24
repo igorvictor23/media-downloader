@@ -53,6 +53,7 @@ test("buildArgs usa um array seguro e inclui templates obrigatorios", () => {
   const args = buildArgs("https://example.com/video", "mp4_720");
 
   assert.ok(Array.isArray(args));
+  assert.ok(args.includes("--progress"));
   assert.ok(args.includes("--no-playlist"));
   assert.ok(args.includes("--js-runtimes"));
   assert.ok(args.includes("node"));
@@ -267,6 +268,20 @@ test("parseOutputLine interpreta progresso, pos-processamento e caminho final", 
     parseOutputLine("DONE_PATH:/home/igor/Vídeos/video.mp4"),
     { type: "done_path", savedPath: "/home/igor/Vídeos/video.mp4" }
   );
+});
+
+test("parseOutputLine interpreta o payload real de progresso do yt-dlp", () => {
+  const parsed = parseOutputLine(
+    'PROG:{"status":"downloading","downloaded_bytes":64512,"total_bytes":715042,"speed":250000,"eta":2,"_percent":9,"_percent_str":"  9.0%"}'
+  );
+
+  assert.deepEqual(parsed, {
+    type: "progress",
+    stage: "downloading",
+    percent: 9,
+    speed: "0.24MiB/s",
+    eta: "00:02",
+  });
 });
 
 test("parseOutputLine usa tamanho estimado e prioriza total real", () => {
