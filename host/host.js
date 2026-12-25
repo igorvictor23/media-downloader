@@ -160,6 +160,7 @@ function startHost() {
       messages = decoder.push(chunk);
     } catch (error) {
       console.error(`Falha ao decodificar Native Message: ${error.message}`);
+      console.error(`HEX(${decoder.buffer.length}): ${decoder.buffer.subarray(0, 32).toString("hex")}`);
       return;
     }
 
