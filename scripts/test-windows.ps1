@@ -300,7 +300,7 @@ const d = require(process.argv[2]);
 const child = { pid: Number(process.argv[3]) };
 d.cancelProcessTree(child, (error) => {
   process.stderr.write(error.message + "\n");
-  process.exit(2);
+  process.exitCode = 2;
 });
 "@
   $downloaderPath = Join-Path $tempRoot "host\downloader.js"
@@ -310,22 +310,45 @@ d.cancelProcessTree(child, (error) => {
     $cancelCode,
     (New-Object System.Text.UTF8Encoding($false))
   )
-  $cancelStdout = Join-Path $tempRoot "process-cancel.stdout"
-  $cancelStderr = Join-Path $tempRoot "process-cancel.stderr"
-  $cancelProcess = Start-Process -FilePath "node" -ArgumentList @(
-    "`"$cancelScript`"",
-    "`"$downloaderPath`"",
-    $parentPid
-  ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $cancelStdout -RedirectStandardError $cancelStderr
-  if (-not $cancelProcess.WaitForExit(15000)) {
-    Stop-ProcessTree -ProcessId $cancelProcess.Id -IgnoreFailure
-    $cancelProcess.WaitForExit(5000) | Out-Null
-    throw "Timeout aguardando a rotina taskkill."
+  $nodeCommand = Get-Command "node.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $nodeCommand) {
+    throw "node.exe nao encontrado no PATH."
   }
-  if ($cancelProcess.ExitCode -ne 0) {
-    $cancelError = Get-Content -LiteralPath $cancelStderr -Raw -ErrorAction SilentlyContinue
-    throw "taskkill no processo de teste retornou erro: $cancelError"
+  $cancelPsi = New-Object System.Diagnostics.ProcessStartInfo
+  $cancelPsi.FileName = $nodeCommand.Source
+  $cancelPsi.Arguments = "`"$cancelScript`" `"$downloaderPath`" $parentPid"
+  $cancelPsi.UseShellExecute = $false
+  $cancelPsi.RedirectStandardOutput = $true
+  $cancelPsi.RedirectStandardError = $true
+  $cancelPsi.CreateNoWindow = $true
+  $cancelPsi.WorkingDirectory = $tempRoot
+
+  $cancelProcess = New-Object System.Diagnostics.Process
+  $cancelProcess.StartInfo = $cancelPsi
+  try {
+    if (-not $cancelProcess.Start()) {
+      throw "Nao foi possivel iniciar o processo de cancelamento."
+    }
+    $cancelStdoutTask = $cancelProcess.StandardOutput.ReadToEndAsync()
+    $cancelStderrTask = $cancelProcess.StandardError.ReadToEndAsync()
+    if (-not $cancelProcess.WaitForExit(15000)) {
+      Stop-ProcessTree -ProcessId $cancelProcess.Id -IgnoreFailure
+      $cancelProcess.WaitForExit(5000) | Out-Null
+      throw "Timeout aguardando a rotina taskkill."
+    }
+    $cancelOutput = if ($cancelStdoutTask.Wait(2000)) { $cancelStdoutTask.GetAwaiter().GetResult() } else { "stdout permaneceu aberto." }
+    $cancelError = if ($cancelStderrTask.Wait(2000)) { $cancelStderrTask.GetAwaiter().GetResult() } else { "stderr permaneceu aberto." }
+    if ($cancelProcess.ExitCode -ne 0) {
+      $exitCodeText = if ($null -eq $cancelProcess.ExitCode) { "nulo" } else { [string]$cancelProcess.ExitCode }
+      throw "taskkill no processo de teste retornou erro (exitCode=$exitCodeText): stderr=[$cancelError] stdout=[$cancelOutput]"
+    }
+  } finally {
+    if ($cancelProcess) {
+      $cancelProcess.Dispose()
+      $cancelProcess = $null
+    }
   }
+
 
   $treeDeadline = [DateTime]::UtcNow.AddSeconds(10)
   do {
