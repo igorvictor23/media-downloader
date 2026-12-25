@@ -22,7 +22,7 @@ $rootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $binDir = Join-Path $rootDir "host\bin"
 $nodePath = Join-Path $binDir "node.exe"
 if (-not (Test-Path -LiteralPath $nodePath -PathType Leaf)) {
-  $nodeCommand = Get-Command "node.exe" -CommandType Application -ErrorAction SilentlyContinue
+  $nodeCommand = Get-Command "node.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($nodeCommand) {
     $nodePath = $nodeCommand.Source
   } else {
@@ -41,7 +41,7 @@ if ($nodeMajorVersion -lt 22) {
 
 $ytDlpPath = Join-Path $binDir "yt-dlp.exe"
 if (-not (Test-Path -LiteralPath $ytDlpPath -PathType Leaf)) {
-  $ytDlpCommand = Get-Command "yt-dlp.exe" -CommandType Application -ErrorAction SilentlyContinue
+  $ytDlpCommand = Get-Command "yt-dlp.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($ytDlpCommand) {
     $ytDlpPath = $ytDlpCommand.Source
   } else {
@@ -51,7 +51,7 @@ if (-not (Test-Path -LiteralPath $ytDlpPath -PathType Leaf)) {
 
 $ffmpegPath = Join-Path $binDir "ffmpeg.exe"
 if (-not (Test-Path -LiteralPath $ffmpegPath -PathType Leaf)) {
-  $ffmpegCommand = Get-Command "ffmpeg.exe" -CommandType Application -ErrorAction SilentlyContinue
+  $ffmpegCommand = Get-Command "ffmpeg.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($ffmpegCommand) {
     $ffmpegPath = $ffmpegCommand.Source
   } else {
