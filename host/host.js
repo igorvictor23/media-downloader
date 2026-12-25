@@ -80,7 +80,7 @@ function createPongMessage({
 
   return {
     type: "pong",
-    hostVersion: "0.1.0",
+    hostVersion: "0.2.0",
     ytDlpVersion,
     ffmpegOk,
     nodeVersion: process.version,

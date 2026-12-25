@@ -9,7 +9,7 @@
 - **Finalidade única:** Baixar mídia compatível a partir de um link informado pela pessoa usuária.
 - **Categoria sugerida:** Productivity
 - **Idioma principal:** Português (Brasil)
-- **Versão atual do manifesto:** 0.1.0
+- **Versão atual do manifesto:** 0.2.0
 - **Status:** Não preparado para submissão.
 
 ## Permissões
@@ -55,3 +55,4 @@ As capturas de documentação em `docs/screenshots/` têm o tamanho real do popu
 | Versão | Data | Estado |
 | --- | --- | --- |
 | 0.1.0 | 24 de dezembro de 2026 | Preparação do primeiro release pelo GitHub. Não enviado à loja. |
+| 0.2.0 | 25 de dezembro de 2026 | Release v0.2.0 preparado com instaladores automáticos, ID fixo e empacotamento separado (GitHub Releases e Chrome Web Store). |
