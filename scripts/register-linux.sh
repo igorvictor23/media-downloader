@@ -2,7 +2,8 @@
 set -euo pipefail
 
 HOST_NAME="com.downframe.downloader"
-EXTENSION_ID="${1:-${CHROME_EXTENSION_ID:-}}"
+DEFAULT_EXTENSION_ID="gbjdmjjabmbgcekaokdfokleffpnnedm"
+EXTENSION_ID="${1:-${CHROME_EXTENSION_ID:-$DEFAULT_EXTENSION_ID}}"
 
 if [[ -z "$EXTENSION_ID" ]]; then
   printf 'Uso: %s EXTENSION_ID\n' "$0" >&2
@@ -59,12 +60,15 @@ fi
 TARGET_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts"
 TARGET_PATH="$TARGET_DIR/$HOST_NAME.json"
 
-if [[ -e "$TARGET_PATH" ]] &&
-  { [[ ! -f "$TARGET_PATH" ]] ||
-    ! grep -Fq "\"name\": \"$HOST_NAME\"" "$TARGET_PATH" ||
-    ! grep -Fq "\"path\": \"$HOST_PATH\"" "$TARGET_PATH"; }; then
-  printf 'O manifesto existente nao corresponde a esta instalacao do DownFrame; nenhum arquivo foi alterado: %s\n' "$TARGET_PATH" >&2
-  exit 1
+if [[ -e "$TARGET_PATH" ]]; then
+  if [[ ! -f "$TARGET_PATH" ]] || ! grep -Fq "\"name\": \"$HOST_NAME\"" "$TARGET_PATH"; then
+    printf 'O manifesto existente nao corresponde a esta instalacao do DownFrame; nenhum arquivo foi alterado: %s\n' "$TARGET_PATH" >&2
+    exit 1
+  fi
+  if [[ "${DOWNFRAME_ALLOW_RELOCATE:-0}" != "1" ]] && ! grep -Fq "\"path\": \"$HOST_PATH\"" "$TARGET_PATH"; then
+    printf 'O manifesto existente nao corresponde a esta instalacao do DownFrame; nenhum arquivo foi alterado: %s\n' "$TARGET_PATH" >&2
+    exit 1
+  fi
 fi
 
 mkdir -p "$TARGET_DIR"

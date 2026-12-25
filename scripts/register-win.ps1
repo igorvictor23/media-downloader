@@ -1,11 +1,21 @@
 param(
-  [Parameter(Mandatory = $true)]
   [string]$ExtensionId,
 
-  [string]$HostName = "com.downframe.downloader"
+  [string]$HostName = "com.downframe.downloader",
+
+  [switch]$AllowRelocate
 )
 
 $ErrorActionPreference = "Stop"
+$DefaultExtensionId = "gbjdmjjabmbgcekaokdfokleffpnnedm"
+
+if ([string]::IsNullOrWhiteSpace($ExtensionId)) {
+  if (-not [string]::IsNullOrWhiteSpace($env:CHROME_EXTENSION_ID)) {
+    $ExtensionId = $env:CHROME_EXTENSION_ID.Trim()
+  } else {
+    $ExtensionId = $DefaultExtensionId
+  }
+}
 
 if ($ExtensionId -notmatch '^[a-zA-Z0-9]+$') {
   throw "ID da extensao invalido."
@@ -75,8 +85,12 @@ $regKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
 
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
   $existingManifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($existingManifest.name -ne $HostName -or
-      [System.IO.Path]::GetFullPath($existingManifest.path) -ne $launcherPath) {
+  if ($existingManifest.name -ne $HostName) {
+    throw "O manifesto existente nao corresponde a esta instalacao do DownFrame: $manifestPath"
+  }
+  if (-not $AllowRelocate -and
+      (-not $existingManifest.path -or
+      [System.IO.Path]::GetFullPath($existingManifest.path) -ne $launcherPath)) {
     throw "O manifesto existente nao corresponde a esta instalacao do DownFrame: $manifestPath"
   }
 }

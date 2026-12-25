@@ -4,6 +4,7 @@
   "short_name": "DownFrame",
   "version": "0.1.0",
   "description": "Baixe vídeos e áudios compatíveis pelo host local.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyAI8it0eLN7HJgiCBRGoISfNxOHJYVALi/vRnhGAVyDVG8gNyIUmdk2FV1wPVQ5LQVA+lFH6ksu5MhY7Ti1WbvDJhy8HW+hMr3uZWrLmaN9psluB2/2O71SNphUpw+URAldMC6jowI8wTaXLDM3GtwrJPiQwHLfZ0VrTEhtwIcbuPhZLigALyHZsukWR9jUWRUW/IMR7+OozHUQUYvG/ap8ycwAn7Bxk/v80wJJhuu8h+k9SAzkZEzxF1arzUTMSo7qtGIOfYHsGjBU2oCoaxd+CMIHLSKhDvAw/k7tLrThRx6+lcI94vnhsK3lD+On4InolWIhzE/BQPaNwDiIaNQIDAQAB",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

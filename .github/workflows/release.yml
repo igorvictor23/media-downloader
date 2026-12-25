@@ -34,7 +34,42 @@ jobs:
           node --check extension/background.js
 
       - name: Check Linux script syntax
-        run: bash -n scripts/register-linux.sh scripts/unregister-linux.sh
+        run: bash -n scripts/register-linux.sh scripts/unregister-linux.sh scripts/setup-linux.sh scripts/package-cws.sh
+
+      - name: Verify extension ID consistency
+        run: |
+          node - <<'EOF'
+          const fs = require("fs");
+          const crypto = require("crypto");
+
+          const manifest = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+          if (!manifest.key) {
+            throw new Error('extension/manifest.json precisa do campo "key" para manter o ID fixo.');
+          }
+
+          const derivedId = crypto
+            .createHash("sha256")
+            .update(Buffer.from(manifest.key, "base64"))
+            .digest("hex")
+            .slice(0, 32)
+            .split("")
+            .map((c) => String.fromCharCode("a".charCodeAt(0) + parseInt(c, 16)))
+            .join("");
+
+          const regLinux = fs.readFileSync("scripts/register-linux.sh", "utf8");
+          const regWin = fs.readFileSync("scripts/register-win.ps1", "utf8");
+
+          const linuxMatch = regLinux.match(/^DEFAULT_EXTENSION_ID="([a-z]{32})"\r?$/m);
+          const winMatch = regWin.match(/^\$DefaultExtensionId\s*=\s*"([a-z]{32})"\r?$/m);
+
+          if (!linuxMatch || linuxMatch[1] !== derivedId) {
+            throw new Error(`register-linux.sh diverge da chave do manifest (esperado ${derivedId}, obtido ${linuxMatch?.[1] ?? "ausente"})`);
+          }
+          if (!winMatch || winMatch[1] !== derivedId) {
+            throw new Error(`register-win.ps1 diverge da chave do manifest (esperado ${derivedId}, obtido ${winMatch?.[1] ?? "ausente"})`);
+          }
+          console.log(`ID consistente entre manifest.json, register-linux.sh e register-win.ps1: ${derivedId}`);
+          EOF
 
       - name: Build popup
         working-directory: frontend
@@ -64,7 +99,7 @@ jobs:
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           printf 'RELEASE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
-      - name: Assemble allowlisted ZIP and checksum
+      - name: Assemble allowlisted ZIPs and checksums
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -72,6 +107,8 @@ jobs:
           staging="$(mktemp -d)"
           archive="$RUNNER_TEMP/downframe-v${version}.zip"
           checksum="$archive.sha256"
+          cws_archive="$RUNNER_TEMP/downframe-cws-v${version}.zip"
+          cws_checksum="$cws_archive.sha256"
 
           mkdir -p "$staging/extension/popup" "$staging/host/launchers" \
             "$staging/scripts" "$staging/docs"
@@ -80,14 +117,25 @@ jobs:
           cp -R extension/popup/dist "$staging/extension/popup/dist"
           cp host/host.js host/downloader.js "$staging/host/"
           cp host/launchers/host-linux.sh host/launchers/host-win.bat "$staging/host/launchers/"
-          cp scripts/register-linux.sh scripts/unregister-linux.sh \
-            scripts/register-win.ps1 scripts/unregister-win.ps1 "$staging/scripts/"
+          cp scripts/register-linux.sh scripts/unregister-linux.sh scripts/setup-linux.sh \
+            scripts/register-win.ps1 scripts/unregister-win.ps1 \
+            scripts/setup-win.ps1 scripts/setup-win.bat "$staging/scripts/"
+          chmod 755 "$staging/host/launchers/host-linux.sh" \
+            "$staging/scripts/register-linux.sh" \
+            "$staging/scripts/unregister-linux.sh" \
+            "$staging/scripts/setup-linux.sh"
           cp README.md LICENSE PRIVACY.md "$staging/"
           cp -R docs/screenshots "$staging/docs/screenshots"
 
           (cd "$staging" && zip -qr "$archive" .)
+          ./scripts/package-cws.sh "$cws_archive"
+
+          unzip -p "$archive" extension/manifest.json | jq -e 'has("key")' >/dev/null
+          unzip -p "$cws_archive" manifest.json | jq -e 'has("key") | not' >/dev/null
+
           (cd "$RUNNER_TEMP" && sha256sum "$(basename "$archive")" > "$(basename "$checksum")")
-          printf 'Criados %s e %s\n' "$archive" "$checksum"
+          (cd "$RUNNER_TEMP" && sha256sum "$(basename "$cws_archive")" > "$(basename "$cws_checksum")")
+          printf 'Criados %s, %s e checksums\n' "$archive" "$cws_archive"
 
       - name: Create draft release
         if: github.event_name == 'push'
@@ -97,8 +145,12 @@ jobs:
           RELEASE_TITLE: DownFrame ${{ github.ref_name }}
           RELEASE_ARCHIVE: ${{ runner.temp }}/downframe-v${{ steps.version.outputs.version }}.zip
           RELEASE_CHECKSUM: ${{ runner.temp }}/downframe-v${{ steps.version.outputs.version }}.zip.sha256
+          CWS_ARCHIVE: ${{ runner.temp }}/downframe-cws-v${{ steps.version.outputs.version }}.zip
+          CWS_CHECKSUM: ${{ runner.temp }}/downframe-cws-v${{ steps.version.outputs.version }}.zip.sha256
         run: |
-          gh release create "$RELEASE_TAG" "$RELEASE_ARCHIVE" "$RELEASE_CHECKSUM" \
+          gh release create "$RELEASE_TAG" \
+            "$RELEASE_ARCHIVE" "$RELEASE_CHECKSUM" \
+            "$CWS_ARCHIVE" "$CWS_CHECKSUM" \
             --title "$RELEASE_TITLE" \
             --draft \
             --verify-tag \
@@ -112,4 +164,6 @@ jobs:
           path: |
             ${{ runner.temp }}/downframe-v${{ steps.version.outputs.version }}.zip
             ${{ runner.temp }}/downframe-v${{ steps.version.outputs.version }}.zip.sha256
+            ${{ runner.temp }}/downframe-cws-v${{ steps.version.outputs.version }}.zip
+            ${{ runner.temp }}/downframe-cws-v${{ steps.version.outputs.version }}.zip.sha256
           if-no-files-found: error

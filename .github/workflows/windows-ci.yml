@@ -21,6 +21,30 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Check PowerShell script syntax
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $scripts = @(
+            "scripts/register-win.ps1",
+            "scripts/unregister-win.ps1",
+            "scripts/setup-win.ps1",
+            "scripts/test-windows.ps1"
+          )
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $script).Path,
+              [ref]$tokens,
+              [ref]$errors
+            )
+            if ($errors -and $errors.Count -gt 0) {
+              $details = ($errors | ForEach-Object { "$($script):$($_.Extent.StartLineNumber): $($_.Message)" }) -join "`n"
+              throw "Erro de sintaxe PowerShell:`n$details"
+            }
+          }
+          Write-Host "Sintaxe PowerShell OK: $($scripts -join ', ')"
       - name: Run Node tests
         run: node --test host/host.test.js host/downloader.test.js
       - name: Run Windows integration

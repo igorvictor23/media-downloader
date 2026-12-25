@@ -19,68 +19,18 @@ A captura de progresso mostra o estado indeterminado da interface em uma demonst
 ## Requisitos
 
 - Google Chrome instalado como aplicativo nativo. O Native Messaging pode não funcionar em instalações isoladas em sandbox, como alguns pacotes Flatpak.
-- Node.js 22 ou superior.
-- yt-dlp obtido de uma distribuição oficial.
-- FFmpeg compatível com o sistema.
+- Conexão com a internet na primeira execução do instalador automático para baixar as dependências ausentes e o `yt-dlp` (com verificação SHA-256).
 
-O host procura primeiro os executáveis em `host/bin/` e depois no `PATH`. No Linux, os executáveis locais precisam ter permissão de execução. Os arquivos de Node.js, yt-dlp e FFmpeg não são incluídos no pacote.
+Os instaladores reaproveitam Node.js 22+ e FFmpeg já instalados no sistema (ou em `host/bin/`) e baixam versões portáteis locais apenas quando necessário. O `yt-dlp` é sempre baixado/atualizado localmente na pasta instalada do host:
+
+- **Linux:** `~/.local/share/downframe` (ou `$XDG_DATA_HOME/downframe`, se definido)
+- **Windows:** `%LOCALAPPDATA%\DownFrame`
 
 ## Instalação
 
-### 1. Obtenha as dependências
+### 1. Instale a extensão no Chrome
 
-No Windows, o WinGet pode instalar os pacotes:
-
-```powershell
-winget install --id yt-dlp.yt-dlp -e
-winget install --id yt-dlp.FFmpeg -e
-```
-
-Instale Node.js 22 ou superior pela distribuição oficial e confirme no PowerShell:
-
-```powershell
-node --version
-yt-dlp --version
-ffmpeg -version
-```
-
-No Fedora/Nobara, instale Node.js e FFmpeg pelos repositórios habilitados da distribuição:
-
-```sh
-sudo dnf install nodejs ffmpeg
-```
-
-Em outras distribuições, use o gerenciador de pacotes equivalente para instalar Node.js 22+ e FFmpeg.
-
-Se o repositório oferecer Node.js anterior à versão 22, instale a versão atual pela página oficial:
-
-<https://nodejs.org/en/download>
-
-Obtenha yt-dlp pela página oficial de releases:
-
-<https://github.com/yt-dlp/yt-dlp/releases>
-
-Confirme que `node --version` informa v22 ou superior e que `yt-dlp --version` e `ffmpeg -version` executam com sucesso. Se os comandos não estiverem no `PATH`, coloque os executáveis compatíveis em `host/bin/`. No Windows, os nomes esperados são `host\bin\yt-dlp.exe` e `host\bin\ffmpeg.exe`. No Linux, torne os arquivos executáveis:
-
-```sh
-chmod +x host/bin/yt-dlp host/bin/ffmpeg
-```
-
-Se um executável existir em `host/bin/`, ele tem precedência sobre a cópia encontrada no `PATH`. Substitua ou remova a cópia local ao atualizar para evitar continuar usando uma versão antiga.
-
-### Atualizar o yt-dlp
-
-No Windows, atualize uma instalação WinGet com:
-
-```powershell
-winget upgrade --id yt-dlp.yt-dlp -e
-```
-
-No Linux, obtenha a versão atual pela página oficial de releases. Atualize o arquivo em `host/bin/` ou atualize a instalação encontrada no `PATH`. Uma cópia antiga em `host/bin/` continua tendo precedência sobre o `PATH`.
-
-### 2. Prepare a extensão
-
-Para usar o pacote de release, extraia o ZIP em uma pasta permanente. Para usar o código-fonte, gere o popup:
+Para usar o pacote de release (`downframe-vX.Y.Z.zip`), extraia o ZIP em uma pasta permanente. Se estiver usando o código-fonte, gere o popup antes:
 
 ```sh
 cd frontend
@@ -88,37 +38,69 @@ npm ci
 npm run build
 ```
 
-No Chrome, abra `chrome://extensions`, habilite o modo de desenvolvedor e selecione **Carregar sem compactação**. Escolha a pasta `extension/` extraída ou presente no repositório.
+No Chrome, abra `chrome://extensions`, habilite o **Modo do desenvolvedor** e clique em **Carregar sem compactação**, escolhendo a pasta `extension/`.
 
-Copie o ID mostrado no cartão da extensão. Mantenha a pasta da extensão no mesmo local depois do registro do host.
+O `extension/manifest.json` inclui a chave pública da extensão, então o ID é fixado automaticamente em `gbjdmjjabmbgcekaokdfokleffpnnedm` — **não é necessário copiar nem digitar o ID**. Mantenha a pasta `extension/` no mesmo local.
 
-### 3. Registre o host local
+### 2. Execute o instalador automático do host
 
-No Linux, aponte o script para o ID copiado:
+#### Linux
 
-```sh
-./scripts/register-linux.sh "ID_DA_EXTENSAO"
-```
-
-O script registra o host do Chrome no perfil do usuário e informa as dependências encontradas. Para remover esse registro:
+Na raiz do repositório ou da pasta extraída do release, execute (sem argumentos):
 
 ```sh
-./scripts/unregister-linux.sh
+./scripts/setup-linux.sh
 ```
 
-No Windows, execute os comandos em PowerShell:
+O script copia `host/` e `scripts/` para `~/.local/share/downframe`, verifica ou baixa Node.js 22+, FFmpeg e `yt-dlp` com checksum SHA-256 e registra o host nativo automaticamente para o ID da extensão.
+
+Requisitos do script no Linux: `curl`, `sha256sum`, `awk` e `install` (mais `tar` e `xz` caso precise baixar Node.js ou FFmpeg).
+
+#### Windows
+
+Abra a pasta `scripts\` e dê duplo clique em **`setup-win.bat`** (ou execute no PowerShell):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\register-win.ps1 -ExtensionId "ID_DA_EXTENSAO"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-win.ps1
 ```
 
-Para desregistrar:
+O instalador copia os arquivos para `%LOCALAPPDATA%\DownFrame`, verifica ou baixa Node.js 22+, FFmpeg e `yt-dlp` com checksum SHA-256 e registra o host em `HKCU` (sem exigir administrador).
+
+> Como os scripts não têm assinatura digital, o Windows pode exibir um aviso ao abrir o `.bat`; se confiar no arquivo baixado da release oficial, clique em **Mais informações** e **Executar assim mesmo**.
+
+### Atualizar o yt-dlp
+
+Para atualizar o `yt-dlp` local (e reaplicar o registro se necessário), basta executar novamente `./scripts/setup-linux.sh` no Linux ou `scripts\setup-win.bat` no Windows.
+
+### Registro manual (desenvolvimento)
+
+Se preferir gerenciar Node.js 22+, `yt-dlp` e FFmpeg manualmente e registrar o host direto na pasta atual (sem copiar para a pasta fixa):
+
+```sh
+# Linux (usa o ID padrão; passe um argumento ou CHROME_EXTENSION_ID para sobrescrever)
+./scripts/register-linux.sh
+```
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unregister-win.ps1
+# Windows (usa o ID padrão; passe -ExtensionId ou CHROME_EXTENSION_ID para sobrescrever)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\register-win.ps1
 ```
 
-O desregistro remove somente o manifesto e a chave do host DownFrame. No Windows, o registro fica em `HKCU` e não requer privilégios de administrador. Depois, remova a extensão manualmente em `chrome://extensions`. Os scripts não apagam a pasta do projeto, `host/bin/`, arquivos baixados nem Node.js, yt-dlp ou FFmpeg.
+## Desinstalação
+
+Execute o script de desregistro a partir da pasta fixa instalada:
+
+```sh
+# Linux
+"${XDG_DATA_HOME:-$HOME/.local/share}/downframe/scripts/unregister-linux.sh"
+```
+
+```powershell
+# Windows
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DownFrame\scripts\unregister-win.ps1"
+```
+
+O desregistro remove somente o manifesto do Chrome (e a chave em `HKCU` no Windows). Depois, remova a extensão manualmente em `chrome://extensions`. Os scripts não apagam arquivos baixados nem instalações do sistema. Para remover também os binários locais do DownFrame, exclua `~/.local/share/downframe` (Linux) ou `%LOCALAPPDATA%\DownFrame` (Windows).
 
 ## Uso
 
@@ -144,9 +126,9 @@ Quando você inicia um download, o link é processado pelo yt-dlp local e a soli
 
 ## Problemas conhecidos
 
-- **Host desconectado:** confirme que o ID usado no registro corresponde ao ID exibido em `chrome://extensions`.
-- **Componente ausente:** execute `node --version`, `yt-dlp --version` e `ffmpeg -version`. O host exige Node.js 22+.
-- **Versão antiga sendo usada:** arquivos presentes em `host/bin/` têm precedência sobre o `PATH`.
+- **Host desconectado:** confira em `chrome://extensions` se o ID exibido é `gbjdmjjabmbgcekaokdfokleffpnnedm` e execute novamente `./scripts/setup-linux.sh` (Linux) ou `scripts\setup-win.bat` (Windows). Se tiver movido a extensão, recarregue-a no Chrome.
+- **Componente ausente ou erro no setup:** confirme a conexão com a internet e execute o instalador novamente. Para checar dependências do sistema, rode `node --version`, `yt-dlp --version` e `ffmpeg -version` (o host exige Node.js 22+).
+- **Versão antiga sendo usada:** arquivos em `host/bin/` dentro da pasta instalada (`~/.local/share/downframe/host/bin/` ou `%LOCALAPPDATA%\DownFrame\host\bin\`) têm precedência sobre o `PATH`.
 - **HTTP 429 ou verificação anti-robô:** isso é comum em redes com IP compartilhado (CGNAT, 5G ou VPN). O site pode limitar temporariamente a rede; aguarde antes de tentar novamente ou use outra conexão permitida pelo serviço. O DownFrame não contorna essas verificações.
 - **Mídia protegida ou incompatível:** conteúdo com DRM, privado ou não suportado não pode ser processado pelo DownFrame.
 
