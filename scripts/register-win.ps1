@@ -74,7 +74,7 @@ $manifestPath = [System.IO.Path]::GetFullPath(
 $regKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
 
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-  $existingManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  $existingManifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($existingManifest.name -ne $HostName -or
       [System.IO.Path]::GetFullPath($existingManifest.path) -ne $launcherPath) {
     throw "O manifesto existente nao corresponde a esta instalacao do DownFrame: $manifestPath"

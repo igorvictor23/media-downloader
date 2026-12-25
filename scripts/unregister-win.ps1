@@ -29,7 +29,7 @@ if (-not $registeredManifest -or
 }
 
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
   $rootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
   $expectedLauncher = [System.IO.Path]::GetFullPath(
     (Join-Path $rootDir "host\launchers\host-win.bat")

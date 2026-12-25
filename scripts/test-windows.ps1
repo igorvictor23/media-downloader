@@ -123,7 +123,7 @@ try {
     throw "Manifesto contem BOM UTF-8."
   }
 
-  $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+  $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($manifest.name -ne $hostName) {
     throw "Nome registrado no manifesto diverge do nome temporario."
   }
