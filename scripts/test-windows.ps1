@@ -154,20 +154,27 @@ try {
 
   $hostProcess = New-Object System.Diagnostics.Process
   $hostProcess.StartInfo = $psi
-  if (-not $hostProcess.Start()) {
-    throw "Nao foi possivel iniciar o launcher Windows."
-  }
-  $stderrTask = $hostProcess.StandardError.ReadToEndAsync()
+  $previousInputEncoding = [Console]::InputEncoding
+  [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
+  try {
+    if (-not $hostProcess.Start()) {
+      throw "Nao foi possivel iniciar o launcher Windows."
+    }
+    $stderrTask = $hostProcess.StandardError.ReadToEndAsync()
 
-  $ping = [System.Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
-  $header = [BitConverter]::GetBytes([uint32]$ping.Length)
-  if (-not [BitConverter]::IsLittleEndian) {
-    [Array]::Reverse($header)
+    $ping = [System.Text.Encoding]::UTF8.GetBytes('{"type":"ping"}')
+    $header = [BitConverter]::GetBytes([uint32]$ping.Length)
+    if (-not [BitConverter]::IsLittleEndian) {
+      [Array]::Reverse($header)
+    }
+    $hostProcess.StandardInput.BaseStream.Write($header, 0, 4)
+    $hostProcess.StandardInput.BaseStream.Write($ping, 0, $ping.Length)
+    $hostProcess.StandardInput.BaseStream.Flush()
+    $hostProcess.StandardInput.Close()
+  } finally {
+    [Console]::InputEncoding = $previousInputEncoding
   }
-  $hostProcess.StandardInput.BaseStream.Write($header, 0, 4)
-  $hostProcess.StandardInput.BaseStream.Write($ping, 0, $ping.Length)
-  $hostProcess.StandardInput.BaseStream.Flush()
-  $hostProcess.StandardInput.Close()
+
 
   try {
     $responseHeader = Read-Exact $hostProcess.StandardOutput.BaseStream 4 10000
