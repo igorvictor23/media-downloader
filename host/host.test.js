@@ -4,6 +4,7 @@ const test = require("node:test");
 const {
   encodeFrame,
   NativeMessageDecoder,
+  createPongMessage,
   routeMessage,
 } = require("./host.js");
 
@@ -73,4 +74,47 @@ test("cada ping gera exatamente um pong", () => {
   assert.equal(first.type, "pong");
   assert.equal(second.type, "pong");
   assert.equal(Object.keys(first).filter((key) => first[key]?.type === "pong").length, 0);
+});
+
+test("ping resolve dependencias pelo mesmo resolver do downloader", () => {
+  const resolved = [];
+  const executions = [];
+  const response = createPongMessage({
+    binDir: "host bin",
+    resolve: (name, options) => {
+      resolved.push([name, options.binDir]);
+      return name === "ytDlp" ? "system/yt-dlp" : "local/ffmpeg";
+    },
+    runProcess: (file, args, options) => {
+      executions.push({ file, args, shell: options.shell });
+      return file === "system/yt-dlp"
+        ? { status: 0, stdout: "2026.01\n" }
+        : { status: 0, stdout: "ffmpeg version test\n" };
+    },
+  });
+
+  assert.deepEqual(resolved, [
+    ["ytDlp", "host bin"],
+    ["ffmpeg", "host bin"],
+  ]);
+  assert.deepEqual(executions, [
+    { file: "system/yt-dlp", args: ["--version"], shell: false },
+    { file: "local/ffmpeg", args: ["-version"], shell: false },
+  ]);
+  assert.equal(response.ytDlpVersion, "2026.01");
+  assert.equal(response.ffmpegOk, true);
+  assert.equal(response.type, "pong");
+});
+
+test("ping informa dependencias ausentes sem falhar o Native Messaging", () => {
+  const response = createPongMessage({
+    resolve: () => null,
+    runProcess: () => {
+      throw new Error("nao deve executar sem binarios resolvidos");
+    },
+  });
+
+  assert.equal(response.type, "pong");
+  assert.equal(response.ytDlpVersion, null);
+  assert.equal(response.ffmpegOk, false);
 });

@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $originalRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$hostName = "com.seuprojeto.test$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-$tempParent = Join-Path ([System.IO.Path]::GetTempPath()) "video downloader ã $([guid]::NewGuid().ToString('N'))"
+$hostName = "com.downframe.test$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$tempParent = Join-Path ([System.IO.Path]::GetTempPath()) ("video downloader " + [char]0x00E3 + " $([guid]::NewGuid().ToString('N'))")
 $tempRoot = Join-Path $tempParent "Projeto CI"
 $registryPath = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$hostName"
 $manifestPath = $null
@@ -92,20 +92,25 @@ function Stop-ProcessTree {
 
 try {
   New-Item -ItemType Directory -Force -Path (Join-Path $tempRoot "host\launchers") | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $tempRoot "host\bin") | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $tempRoot "scripts") | Out-Null
 
   Copy-Item (Join-Path $originalRoot "host\host.js") (Join-Path $tempRoot "host\host.js") -Force
   Copy-Item (Join-Path $originalRoot "host\downloader.js") (Join-Path $tempRoot "host\downloader.js") -Force
   Copy-Item (Join-Path $originalRoot "host\launchers\host-win.bat") (Join-Path $tempRoot "host\launchers\host-win.bat") -Force
   Copy-Item (Join-Path $PSScriptRoot "register-win.ps1") (Join-Path $tempRoot "scripts\register-win.ps1") -Force
+  Copy-Item (Join-Path $PSScriptRoot "unregister-win.ps1") (Join-Path $tempRoot "scripts\unregister-win.ps1") -Force
+  $nodeForTest = (Get-Command "node.exe" -CommandType Application).Source
+  Copy-Item $nodeForTest (Join-Path $tempRoot "host\bin\yt-dlp.exe") -Force
+  Copy-Item $nodeForTest (Join-Path $tempRoot "host\bin\ffmpeg.exe") -Force
 
-  Write-Host "[1/4] register-win.ps1"
+  Write-Host "[1/6] register-win.ps1"
   $tempRegister = Join-Path $tempRoot "scripts\register-win.ps1"
   $manifestPath = & $tempRegister -ExtensionId "abcdefghijklmnopabcdefghijklmnop" -HostName $hostName
   $manifestPath = $manifestPath.Trim()
-  Write-Host "[1/4] registro concluido"
+  Write-Host "[1/6] registro concluido"
 
-  Write-Host "[2/4] validacao JSON/HKCU"
+  Write-Host "[2/6] validacao JSON/HKCU"
   if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw "Manifesto temporario nao foi criado."
   }
@@ -133,9 +138,9 @@ try {
   if ($registeredManifest -ne $manifestPath) {
     throw "O valor padrao (Default) da chave HKCU nao aponta para o manifesto esperado."
   }
-  Write-Host "[2/4] JSON sem BOM e valor padrao HKCU validados"
+  Write-Host "[2/6] JSON sem BOM e valor padrao HKCU validados"
 
-  Write-Host "[3/4] ping via host-win.bat"
+  Write-Host "[3/6] ping via host-win.bat"
   $batPath = Join-Path $tempRoot "host\launchers\host-win.bat"
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
@@ -210,9 +215,48 @@ try {
       $hostProcess = $null
     }
   }
-  Write-Host "[3/4] ping Native Messaging validado"
+  Write-Host "[3/6] ping Native Messaging validado"
 
-  Write-Host "[4/4] cancelamento/taskkill"
+  Write-Host "[4/6] desregistro seguro do host"
+  $tempUnregister = Join-Path $tempRoot "scripts\unregister-win.ps1"
+  & $tempUnregister -HostName $hostName | Out-Null
+  if ((Test-Path -LiteralPath $registryPath) -or
+      (Test-Path -LiteralPath $manifestPath)) {
+    throw "O script de desregistro nao removeu somente o registro de teste esperado."
+  }
+  $manifestPath = $null
+  Write-Host "[4/6] manifesto e chave HKCU removidos"
+
+  Write-Host "[5/6] runtime Node para yt-dlp"
+  $runtimeCheckCode = @'
+const assert = require("node:assert/strict");
+const { buildArgs } = require(process.argv[2]);
+
+for (const nodeExecutable of [
+  process.execPath,
+  "C:\\Program Files\\Node.js\\Node 22\\node.exe",
+  "C:\\Users\\Usuario Silva\\Aplicativos\\Node.js\\node.exe",
+]) {
+  const args = buildArgs("https://example.com/video", "mp4_best", nodeExecutable);
+  const runtimeIndex = args.indexOf("--js-runtimes");
+  assert.notEqual(runtimeIndex, -1);
+  assert.equal(args[runtimeIndex + 1], `node:${nodeExecutable}`);
+  assert.equal(args[runtimeIndex + 2], "--progress");
+}
+'@
+  $runtimeCheckScript = Join-Path $tempRoot "check-node-runtime.js"
+  [System.IO.File]::WriteAllText(
+    $runtimeCheckScript,
+    $runtimeCheckCode,
+    (New-Object System.Text.UTF8Encoding($false))
+  )
+  & node $runtimeCheckScript (Join-Path $tempRoot "host\downloader.js")
+  if ($LASTEXITCODE -ne 0) {
+    throw "O argumento --js-runtimes nao preservou o caminho Node como um unico valor."
+  }
+  Write-Host "[5/6] runtime Node validado"
+
+  Write-Host "[6/6] cancelamento/taskkill"
   $childPidFile = Join-Path $tempRoot "process-tree-child.pid"
   $parentCode = @"
 const fs = require("node:fs");
@@ -292,7 +336,7 @@ d.cancelProcessTree(child, (error) => {
   if (-not $parentProcess.WaitForExit(5000)) {
     throw "Timeout confirmando encerramento do processo pai."
   }
-  Write-Host "[4/4] processo pai e descendente encerrados"
+  Write-Host "[6/6] processo pai e descendente encerrados"
 
   Write-Host "Windows integration smoke test passed."
 }

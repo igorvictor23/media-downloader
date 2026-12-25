@@ -1,9 +1,8 @@
 "use strict";
 
-const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { startDownload, resolveExecutableNames } = require("./downloader");
+const { startDownload, resolveExecutable } = require("./downloader");
 
 const MAX_INBOUND_BYTES = 64 * 1024 * 1024;
 const MAX_OUTBOUND_BYTES = 1024 * 1024;
@@ -50,16 +49,19 @@ class NativeMessageDecoder {
   }
 }
 
-function createPongMessage() {
-  const binDir = path.join(__dirname, "bin");
-  const executableNames = resolveExecutableNames();
-  const ytDlpPath = path.join(binDir, executableNames.ytDlp);
-  const ffmpegPath = path.join(binDir, executableNames.ffmpeg);
+function createPongMessage({
+  binDir = path.join(__dirname, "bin"),
+  resolve = resolveExecutable,
+  runProcess = spawnSync,
+} = {}) {
+  const resolutionOptions = { binDir };
+  const ytDlpPath = resolve("ytDlp", resolutionOptions);
+  const ffmpegPath = resolve("ffmpeg", resolutionOptions);
   let ytDlpVersion = null;
   let ffmpegOk = false;
 
-  if (fs.existsSync(ytDlpPath)) {
-    const result = spawnSync(ytDlpPath, ["--version"], {
+  if (ytDlpPath) {
+    const result = runProcess(ytDlpPath, ["--version"], {
       encoding: "utf8",
       timeout: 5000,
       shell: false,
@@ -67,8 +69,8 @@ function createPongMessage() {
     if (result.status === 0) ytDlpVersion = result.stdout.trim() || null;
   }
 
-  if (fs.existsSync(ffmpegPath)) {
-    const result = spawnSync(ffmpegPath, ["-version"], {
+  if (ffmpegPath) {
+    const result = runProcess(ffmpegPath, ["-version"], {
       encoding: "utf8",
       timeout: 5000,
       shell: false,

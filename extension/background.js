@@ -1,6 +1,6 @@
 "use strict";
 
-const HOST_NAME = "com.seuprojeto.downloader";
+const HOST_NAME = "com.downframe.downloader";
 let port = null;
 let pendingPing = null;
 const ALLOWED_PRESETS = new Set([

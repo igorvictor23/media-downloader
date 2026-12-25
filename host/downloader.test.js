@@ -9,6 +9,8 @@ const {
   ProgressThrottle,
   formatDownloadError,
   resolveExecutableNames,
+  resolveExecutable,
+  resolveDownloadBinaries,
   buildChildEnvironment,
   createTaskkillInvocation,
   buildFFmpegArgs,
@@ -55,8 +57,9 @@ test("buildArgs usa um array seguro e inclui templates obrigatorios", () => {
   assert.ok(Array.isArray(args));
   assert.ok(args.includes("--progress"));
   assert.ok(args.includes("--no-playlist"));
-  assert.ok(args.includes("--js-runtimes"));
-  assert.ok(args.includes("node"));
+  const runtimeIndex = args.indexOf("--js-runtimes");
+  assert.notEqual(runtimeIndex, -1);
+  assert.equal(args[runtimeIndex + 1], `node:${process.execPath}`);
   assert.ok(args.includes("--newline"));
   assert.ok(args.includes("download:PROG:%(progress)j"));
   assert.ok(args.includes("postprocess:POST:%(progress)j"));
@@ -108,6 +111,20 @@ test("buildArgs gera somente argumentos estaticos para cada preset", () => {
   assert.ok(mp3Args.includes("-x"));
   assert.ok(mp3Args.includes("--audio-format"));
   assert.ok(mp3Args.includes("mp3"));
+});
+
+test("buildArgs mantem caminho Node Windows com espacos em um unico argumento", () => {
+  const nodeExecutable =
+    "C:\\Program Files\\Node.js\\Node 22\\node.exe";
+  const args = buildArgs(
+    "https://example.com/video",
+    "mp4_best",
+    nodeExecutable
+  );
+  const runtimeIndex = args.indexOf("--js-runtimes");
+
+  assert.equal(args[runtimeIndex + 1], `node:${nodeExecutable}`);
+  assert.equal(args[runtimeIndex + 2], "--progress");
 });
 
 test("buildFFmpegArgs usa os argumentos seguros de remocao de audio", () => {
@@ -214,16 +231,22 @@ test("resolve nomes .exe e mantém nomes sem sufixo no Linux", () => {
   });
 });
 
-test("constroi PATH filho Windows com delimitador ponto-e-virgula", () => {
+test("constroi PATH filho Windows preservando PATH e Path existentes", () => {
   const binDir = "C:\\Área de Trabalho\\video downloader\\host\\bin";
   const env = buildChildEnvironment(
     binDir,
-    { PATH: "C:\\Windows\\System32" },
+    {
+      PATH: "C:\\Windows\\System32",
+      Path: "C:\\Ferramentas\\bin",
+    },
     "win32"
   );
 
-  assert.equal(env.PATH, `${binDir};C:\\Windows\\System32`);
-  assert.equal(env.PATH.includes("C:\\Windows\\System32"), true);
+  assert.equal(
+    env.Path,
+    `${binDir};C:\\Windows\\System32;C:\\Ferramentas\\bin`
+  );
+  assert.equal(Object.hasOwn(env, "PATH"), false);
 });
 
 test("cria invocacao taskkill segura e sem shell", () => {
@@ -236,7 +259,139 @@ test("cria invocacao taskkill segura e sem shell", () => {
 test("caminhos com espacos e caracteres acentuados permanecem inteiros", () => {
   const binDir = "C:\\Users\\Igor Silva\\Downloads Vídeos\\host\\bin";
   const env = buildChildEnvironment(binDir, { PATH: "C:\\Windows" }, "win32");
-  assert.equal(env.PATH.startsWith(binDir + ";"), true);
+  assert.equal(env.Path.startsWith(binDir + ";"), true);
+});
+
+test("resolve executavel local antes do PATH do sistema", () => {
+  const binDir = path.join("app", "host", "bin");
+  const localExecutable = path.join(binDir, "yt-dlp");
+  const systemExecutable = path.join("usr", "bin", "yt-dlp");
+  const existing = new Set([localExecutable, systemExecutable]);
+
+  assert.equal(
+    resolveExecutable("ytDlp", {
+      binDir,
+      baseEnv: { PATH: path.join("usr", "bin") },
+      platform: "linux",
+      existsSync: (candidate) => existing.has(candidate),
+      accessSync: () => {},
+    }),
+    localExecutable
+  );
+});
+
+test("resolve yt-dlp e FFmpeg independentemente entre bin local e PATH", () => {
+  const binDir = path.join("app", "host", "bin");
+  const localYtDlp = path.join(binDir, "yt-dlp");
+  const systemFfmpeg = path.join("opt", "ffmpeg", "bin", "ffmpeg");
+  const existing = new Set([localYtDlp, systemFfmpeg]);
+
+  const resolve = (name) => resolveExecutable(name, {
+    binDir,
+    baseEnv: { PATH: path.join("opt", "ffmpeg", "bin") },
+    platform: "linux",
+    existsSync: (candidate) => existing.has(candidate),
+    accessSync: () => {},
+  });
+
+  assert.equal(resolve("ytDlp"), localYtDlp);
+  assert.equal(resolve("ffmpeg"), systemFfmpeg);
+});
+
+test("ignora binario local sem permissao de execucao no Linux", () => {
+  const binDir = path.join("app", "host", "bin");
+  const localExecutable = path.join(binDir, "ffmpeg");
+  const existing = new Set([localExecutable]);
+
+  assert.equal(
+    resolveExecutable("ffmpeg", {
+      binDir,
+      baseEnv: { PATH: "" },
+      platform: "linux",
+      existsSync: (candidate) => existing.has(candidate),
+      accessSync: () => {
+        throw new Error("EACCES");
+      },
+    }),
+    null
+  );
+});
+
+test("resolve .exe local em caminho Windows com espacos e acentos", () => {
+  const binDir = "C:\\Users\\Igor Silva\\Downloads Vídeos\\host\\bin";
+  const localExecutable = path.win32.join(binDir, "yt-dlp.exe");
+  const systemExecutable = path.win32.join(
+    "C:\\Ferramentas\\yt-dlp",
+    "yt-dlp.exe"
+  );
+  const existing = new Set([localExecutable, systemExecutable]);
+
+  assert.equal(
+    resolveExecutable("ytDlp", {
+      binDir,
+      baseEnv: {
+        Path: "C:\\Ferramentas\\yt-dlp",
+      },
+      platform: "win32",
+      existsSync: (candidate) => existing.has(candidate),
+      accessSync: () => {},
+    }),
+    localExecutable
+  );
+});
+
+test("retorna null quando executavel nao existe localmente nem no PATH", () => {
+  assert.equal(
+    resolveExecutable("ffmpeg", {
+      binDir: path.join("app", "host", "bin"),
+      baseEnv: { PATH: "" },
+      platform: "linux",
+      existsSync: () => false,
+      accessSync: () => {},
+    }),
+    null
+  );
+});
+
+test("informa BINARY_MISSING e locais esperados quando falta yt-dlp", () => {
+  const binDir = "C:\\Aplicativos\\DownFrame\\host\\bin";
+  assert.throws(
+    () => resolveDownloadBinaries({
+      binDir,
+      platform: "win32",
+      baseEnv: { Path: "C:\\Windows\\System32" },
+      existsSync: () => false,
+      accessSync: () => {},
+    }),
+    (error) =>
+      error.code === "BINARY_MISSING" &&
+      /yt-dlp/.test(error.message) &&
+      error.message.startsWith(
+        `yt-dlp nao foi encontrado. Disponibilize o executavel em ${path.win32.join(binDir, "yt-dlp.exe")}`
+      ) &&
+      /PATH/.test(error.message)
+  );
+});
+
+test("nao exige Node em host/bin para resolver yt-dlp e FFmpeg", () => {
+  const binDir = "C:\\Apps\\DownFrame\\host\\bin";
+  const localYtDlp = path.win32.join(binDir, "yt-dlp.exe");
+  const systemFfmpeg = path.win32.join(
+    "C:\\Program Files\\FFmpeg\\bin",
+    "ffmpeg.exe"
+  );
+  const existing = new Set([localYtDlp, systemFfmpeg]);
+
+  assert.deepEqual(
+    resolveDownloadBinaries({
+      binDir,
+      platform: "win32",
+      baseEnv: { Path: "C:\\Program Files\\FFmpeg\\bin" },
+      existsSync: (candidate) => existing.has(candidate),
+      accessSync: () => {},
+    }),
+    { ytDlpPath: localYtDlp, ffmpegPath: systemFfmpeg }
+  );
 });
 
 test("parseOutputLine interpreta progresso, pos-processamento e caminho final", () => {

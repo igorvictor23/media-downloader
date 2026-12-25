@@ -58,12 +58,108 @@ function resolveExecutableNames(platform = process.platform) {
   };
 }
 
+function getPathValue(baseEnv, platform) {
+  if (platform !== "win32") return baseEnv.PATH || "";
+
+  return Object.entries(baseEnv)
+    .filter(([name]) => name.toLowerCase() === "path")
+    .map(([, value]) => value)
+    .filter((value) => typeof value === "string" && value.length > 0)
+    .join(";");
+}
+
 function buildChildEnvironment(binDir, baseEnv = process.env, platform = process.platform) {
   const delimiter = platform === "win32" ? ";" : path.delimiter;
-  return {
-    ...baseEnv,
-    PATH: `${binDir}${delimiter}${baseEnv.PATH || ""}`,
-  };
+  const env = { ...baseEnv };
+  const existingPath = getPathValue(baseEnv, platform);
+
+  if (platform === "win32") {
+    for (const name of Object.keys(env)) {
+      if (name.toLowerCase() === "path") delete env[name];
+    }
+    env.Path = [binDir, existingPath].filter(Boolean).join(delimiter);
+  } else {
+    env.PATH = [binDir, existingPath].filter(Boolean).join(delimiter);
+  }
+
+  return env;
+}
+
+function canExecute(filePath, platform, existsSync, accessSync) {
+  if (!existsSync(filePath)) return false;
+  if (platform === "win32") return true;
+
+  try {
+    accessSync(filePath, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveExecutable(
+  name,
+  {
+    binDir = path.join(__dirname, "bin"),
+    baseEnv = process.env,
+    platform = process.platform,
+    existsSync = fs.existsSync,
+    accessSync = fs.accessSync,
+  } = {}
+) {
+  const executableName = resolveExecutableNames(platform)[name];
+  if (!executableName) {
+    throw new TypeError(`Dependencia de host desconhecida: ${name}`);
+  }
+
+  const pathApi = platform === "win32" ? path.win32 : path;
+  const localPath = pathApi.join(binDir, executableName);
+  if (canExecute(localPath, platform, existsSync, accessSync)) {
+    return localPath;
+  }
+
+  const delimiter = platform === "win32" ? ";" : path.delimiter;
+  const pathEntries = getPathValue(baseEnv, platform)
+    .split(delimiter)
+    .filter(Boolean);
+
+  for (const directory of pathEntries) {
+    const candidate = pathApi.join(directory, executableName);
+    if (canExecute(candidate, platform, existsSync, accessSync)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function createMissingDependencyError(name, binDir, platform = process.platform) {
+  const displayName = name === "ytDlp" ? "yt-dlp" : "FFmpeg";
+  const executableName = resolveExecutableNames(platform)[name];
+  const pathApi = platform === "win32" ? path.win32 : path;
+  const error = new Error(
+    `${displayName} nao foi encontrado. Disponibilize o executavel em ` +
+      `${pathApi.join(binDir, executableName)} ou no PATH do sistema.`
+  );
+  error.code = "BINARY_MISSING";
+  return error;
+}
+
+function resolveDownloadBinaries(options = {}) {
+  const binDir = options.binDir || path.join(__dirname, "bin");
+  const platform = options.platform || process.platform;
+  const resolutionOptions = { ...options, binDir, platform };
+  const ytDlpPath = resolveExecutable("ytDlp", resolutionOptions);
+  if (!ytDlpPath) {
+    throw createMissingDependencyError("ytDlp", binDir, platform);
+  }
+
+  const ffmpegPath = resolveExecutable("ffmpeg", resolutionOptions);
+  if (!ffmpegPath) {
+    throw createMissingDependencyError("ffmpeg", binDir, platform);
+  }
+
+  return { ytDlpPath, ffmpegPath };
 }
 
 function createTaskkillInvocation(pid) {
@@ -155,11 +251,11 @@ function getDownloadDirectory() {
   return path.join(os.homedir(), "Downloads");
 }
 
-function buildArgs(url, preset) {
+function buildArgs(url, preset, nodeExecutable = process.execPath) {
   validateInput(url, preset);
 
   const args = [
-    "--js-runtimes", "node",
+    "--js-runtimes", `node:${nodeExecutable}`,
     "--progress",
     "--newline",
     "--no-playlist",
@@ -362,18 +458,7 @@ function startDownload({ id, url, preset, onMessage }) {
   validateInput(url, preset);
 
   const binDir = path.join(__dirname, "bin");
-  const executableNames = resolveExecutableNames();
-  const ytDlpPath = path.join(binDir, executableNames.ytDlp);
-  const ffmpegPath = path.join(binDir, executableNames.ffmpeg);
-  const nodePath = path.join(binDir, executableNames.node);
-
-  for (const executable of [ytDlpPath, ffmpegPath, nodePath]) {
-    if (!fs.existsSync(executable)) {
-      const error = new Error(`Binario ausente: ${executable}`);
-      error.code = "BINARY_MISSING";
-      throw error;
-    }
-  }
+  const { ytDlpPath, ffmpegPath } = resolveDownloadBinaries({ binDir });
 
   const env = buildChildEnvironment(binDir);
 
@@ -653,6 +738,8 @@ module.exports = {
   ProgressThrottle,
   formatDownloadError,
   resolveExecutableNames,
+  resolveExecutable,
+  resolveDownloadBinaries,
   buildChildEnvironment,
   createTaskkillInvocation,
   cancelProcessTree,
