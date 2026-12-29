@@ -52,7 +52,7 @@ $requiredFiles = @(
   "host\launchers\host-win.bat",
   "scripts\register-win.ps1",
   "scripts\unregister-win.ps1",
-  "scripts\setup-win.ps1"
+  "scripts\install-host-win.ps1"
 )
 
 foreach ($relPath in $requiredFiles) {

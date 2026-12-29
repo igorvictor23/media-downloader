@@ -28,7 +28,7 @@ jobs:
           $scripts = @(
             "scripts/register-win.ps1",
             "scripts/unregister-win.ps1",
-            "scripts/setup-win.ps1",
+            "scripts/install-host-win.ps1",
             "scripts/test-windows.ps1"
           )
           foreach ($script in $scripts) {

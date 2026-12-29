@@ -61,7 +61,7 @@ Requisitos do script no Linux: `curl`, `sha256sum`, `awk` e `install` (mais `tar
 Abra a pasta `scripts\` e dê duplo clique em **`setup-win.bat`** (ou execute no PowerShell):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-win.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-host-win.ps1
 ```
 
 O instalador copia os arquivos para `%LOCALAPPDATA%\DownFrame`, verifica ou baixa Node.js 22+, FFmpeg e `yt-dlp` com checksum SHA-256 e registra o host em `HKCU` (sem exigir administrador).

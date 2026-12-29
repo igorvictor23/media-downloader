@@ -119,7 +119,7 @@ jobs:
           cp host/launchers/host-linux.sh host/launchers/host-win.bat "$staging/host/launchers/"
           cp scripts/register-linux.sh scripts/unregister-linux.sh scripts/setup-linux.sh \
             scripts/register-win.ps1 scripts/unregister-win.ps1 \
-            scripts/setup-win.ps1 scripts/setup-win.bat "$staging/scripts/"
+            scripts/install-host-win.ps1 scripts/setup-win.bat "$staging/scripts/"
           chmod 755 "$staging/host/launchers/host-linux.sh" \
             "$staging/scripts/register-linux.sh" \
             "$staging/scripts/unregister-linux.sh" \
