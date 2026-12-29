@@ -208,6 +208,22 @@ function cancelProcessTree(child, onError = () => {}) {
   return taskkill;
 }
 
+function isPurePlaylistUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+
+  const normalizedPath = parsed.pathname.toLowerCase().replace(/\/+$/, "");
+  return (
+    normalizedPath === "/playlist" &&
+    parsed.searchParams.has("list") &&
+    !parsed.searchParams.has("v")
+  );
+}
+
 function validateInput(url, preset) {
   let parsed;
   try {
@@ -220,18 +236,6 @@ function validateInput(url, preset) {
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     const error = new Error("Somente URLs HTTP e HTTPS sao aceitas.");
-    error.code = "INVALID_URL";
-    throw error;
-  }
-
-  const isPlaylistUrl =
-    parsed.pathname.toLowerCase() === "/playlist" &&
-    parsed.searchParams.has("list") &&
-    !parsed.searchParams.has("v");
-  if (isPlaylistUrl) {
-    const error = new Error(
-      "URL de playlist pura nao e aceita; informe o link individual do video."
-    );
     error.code = "INVALID_URL";
     throw error;
   }
@@ -253,18 +257,30 @@ function getDownloadDirectory() {
 
 function buildArgs(url, preset, nodeExecutable = process.execPath) {
   validateInput(url, preset);
+  const isPlaylist = isPurePlaylistUrl(url);
 
   const args = [
     "--js-runtimes", `node:${nodeExecutable}`,
     "--progress",
     "--newline",
-    "--no-playlist",
+    isPlaylist ? "--yes-playlist" : "--no-playlist",
+  ];
+  if (isPlaylist) {
+    args.push("--ignore-errors");
+  }
+  args.push(
     "--progress-template", "download:PROG:%(progress)j",
     "--progress-template", "postprocess:POST:%(progress)j",
     "--no-simulate",
     "--print", "after_move:DONE_PATH:%(filepath)s",
-    "-P", getDownloadDirectory(),
-  ];
+    "-P", getDownloadDirectory()
+  );
+  if (isPlaylist) {
+    args.push(
+      "-o",
+      "%(playlist_title,playlist|Playlist)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s"
+    );
+  }
   args.push(...PRESET_ARGS[preset]);
 
   args.push(url);
@@ -456,6 +472,7 @@ function formatDownloadError(stdout, stderr, exitCode) {
 
 function startDownload({ id, url, preset, onMessage }) {
   validateInput(url, preset);
+  const isPlaylist = isPurePlaylistUrl(url);
 
   const binDir = path.join(__dirname, "bin");
   const { ytDlpPath, ffmpegPath } = resolveDownloadBinaries({ binDir });
@@ -480,7 +497,7 @@ function startDownload({ id, url, preset, onMessage }) {
   let buffer = "";
   let stdout = "";
   let stderr = "";
-  let savedPath = null;
+  const savedPaths = [];
   let cancelled = false;
   let killTimer = null;
   let activeChild = ytDlpChild;
@@ -494,8 +511,10 @@ function startDownload({ id, url, preset, onMessage }) {
       const parsed = parseOutputLine(line.trim());
       if (!parsed) continue;
 
-      if (parsed.type === "done_path") {
-        savedPath = parsed.savedPath;
+      if (parsed.type === "done_path" && parsed.savedPath) {
+        if (!savedPaths.includes(parsed.savedPath)) {
+          savedPaths.push(parsed.savedPath);
+        }
       } else {
         throttle.update(id, { ...parsed, id }, onMessage);
       }
@@ -529,124 +548,153 @@ function startDownload({ id, url, preset, onMessage }) {
     });
   }
 
-  function runVideoOnlyPostProcess(sourcePath) {
-    if (cancelled) return;
-    if (!fs.existsSync(sourcePath)) {
+  function finishDownload(finalPaths) {
+    throttle.flush(id, (message) => onMessage(message));
+    if (isPlaylist && finalPaths.length > 1) {
+      const folderPath = path.dirname(finalPaths[0]);
       onMessage({
-        type: "error",
+        type: "done",
         id,
-        code: "DOWNLOAD_FAILED",
-        message: "O arquivo baixado nao foi encontrado para remover o audio.",
+        filename: `${path.basename(folderPath)} (${finalPaths.length} arquivos)`,
+        savedPath: folderPath,
       });
       return;
     }
 
-    const destinationPath = buildVideoOnlyDestination(sourcePath);
-    const parsed = path.parse(sourcePath);
-    const temporaryPath = path.join(parsed.dir, `${parsed.name}.tmp.mp4`);
-    let ffmpegChild;
-    try {
-      ffmpegChild = spawn(
-        ffmpegPath,
-        buildFFmpegArgs(sourcePath, temporaryPath),
-        {
-          shell: false,
-          env,
-          detached: process.platform !== "win32",
-          stdio: ["ignore", "pipe", "pipe"],
-        }
-      );
-    } catch (error) {
-      removeTemporary(temporaryPath);
-      onMessage({
-        type: "error",
-        id,
-        code: "DOWNLOAD_FAILED",
-        message: `Falha ao iniciar FFmpeg: ${error.message}`,
-      });
-      return;
-    }
-
-    activeChild = ffmpegChild;
-    let ffmpegStderr = "";
-    throttle.update(id, {
-      type: "progress",
+    const lastPath = finalPaths[finalPaths.length - 1];
+    onMessage({
+      type: "done",
       id,
-      stage: "merging",
-      percent: null,
-      speed: null,
-      eta: null,
-    }, onMessage);
-    ffmpegChild.stderr.on("data", (chunk) => {
-      ffmpegStderr += chunk.toString("utf8");
+      filename: path.basename(lastPath),
+      savedPath: lastPath,
     });
+  }
 
-    ffmpegChild.on("close", (code) => {
-      activeChild = null;
-      if (killTimer) clearTimeout(killTimer);
+  function runVideoOnlyPostProcess(sourcePaths) {
+    const finalPaths = [];
 
-      if (cancelled) {
-        removeTemporary(temporaryPath);
-        emitCancellation();
+    function processNext(index) {
+      if (cancelled) return;
+      if (index >= sourcePaths.length) {
+        finishDownload(finalPaths);
         return;
       }
 
-      if (code !== 0) {
-        removeTemporary(temporaryPath);
+      const sourcePath = sourcePaths[index];
+      if (!fs.existsSync(sourcePath)) {
         onMessage({
           type: "error",
           id,
           code: "DOWNLOAD_FAILED",
-          message: formatDownloadError("", ffmpegStderr, code),
+          message: "O arquivo baixado nao foi encontrado para remover o audio.",
         });
         return;
       }
 
-      if (!fs.existsSync(temporaryPath)) {
-        onMessage({
-          type: "error",
-          id,
-          code: "DOWNLOAD_FAILED",
-          message: "FFmpeg terminou sem criar o arquivo temporario.",
-        });
-        return;
-      }
-
+      const destinationPath = buildVideoOnlyDestination(sourcePath);
+      const parsed = path.parse(sourcePath);
+      const temporaryPath = path.join(parsed.dir, `${parsed.name}.tmp.mp4`);
+      let ffmpegChild;
       try {
-        fs.renameSync(temporaryPath, destinationPath);
-        if (destinationPath !== sourcePath) {
-          fs.unlinkSync(sourcePath);
-        }
+        ffmpegChild = spawn(
+          ffmpegPath,
+          buildFFmpegArgs(sourcePath, temporaryPath),
+          {
+            shell: false,
+            env,
+            detached: process.platform !== "win32",
+            stdio: ["ignore", "pipe", "pipe"],
+          }
+        );
       } catch (error) {
         removeTemporary(temporaryPath);
         onMessage({
           type: "error",
           id,
           code: "DOWNLOAD_FAILED",
-          message: `Falha ao finalizar o video sem audio: ${error.message}`,
+          message: `Falha ao iniciar FFmpeg: ${error.message}`,
         });
         return;
       }
 
-      throttle.flush(id, (message) => onMessage(message));
-      onMessage({
-        type: "done",
+      activeChild = ffmpegChild;
+      let ffmpegStderr = "";
+      throttle.update(id, {
+        type: "progress",
         id,
-        filename: path.basename(destinationPath),
-        savedPath: destinationPath,
+        stage: "merging",
+        percent: null,
+        speed: null,
+        eta: null,
+      }, onMessage);
+      ffmpegChild.stderr.on("data", (chunk) => {
+        ffmpegStderr += chunk.toString("utf8");
       });
-    });
 
-    ffmpegChild.on("error", (error) => {
-      removeTemporary(temporaryPath);
-      activeChild = null;
-      onMessage({
-        type: "error",
-        id,
-        code: "BINARY_MISSING",
-        message: `Falha ao executar FFmpeg: ${error.message}`,
+      ffmpegChild.on("close", (code) => {
+        activeChild = null;
+        if (killTimer) clearTimeout(killTimer);
+
+        if (cancelled) {
+          removeTemporary(temporaryPath);
+          emitCancellation();
+          return;
+        }
+
+        if (code !== 0) {
+          removeTemporary(temporaryPath);
+          onMessage({
+            type: "error",
+            id,
+            code: "DOWNLOAD_FAILED",
+            message: formatDownloadError("", ffmpegStderr, code),
+          });
+          return;
+        }
+
+        if (!fs.existsSync(temporaryPath)) {
+          onMessage({
+            type: "error",
+            id,
+            code: "DOWNLOAD_FAILED",
+            message: "FFmpeg terminou sem criar o arquivo temporario.",
+          });
+          return;
+        }
+
+        try {
+          fs.renameSync(temporaryPath, destinationPath);
+          if (destinationPath !== sourcePath) {
+            fs.unlinkSync(sourcePath);
+          }
+        } catch (error) {
+          removeTemporary(temporaryPath);
+          onMessage({
+            type: "error",
+            id,
+            code: "DOWNLOAD_FAILED",
+            message: `Falha ao finalizar o video sem audio: ${error.message}`,
+          });
+          return;
+        }
+
+        finalPaths.push(destinationPath);
+        processNext(index + 1);
       });
-    });
+
+      ffmpegChild.on("error", (error) => {
+        removeTemporary(temporaryPath);
+        activeChild = null;
+        onMessage({
+          type: "error",
+          id,
+          code: "BINARY_MISSING",
+          message: `Falha ao executar FFmpeg: ${error.message}`,
+        });
+      });
+    }
+
+    processNext(0);
   }
 
   ytDlpChild.on("close", (code) => {
@@ -658,18 +706,12 @@ function startDownload({ id, url, preset, onMessage }) {
       return;
     }
 
-    if (code === 0 && savedPath) {
+    if ((code === 0 || isPlaylist) && savedPaths.length > 0) {
       if (preset === "mp4_video_only") {
-        runVideoOnlyPostProcess(savedPath);
+        runVideoOnlyPostProcess(savedPaths);
         return;
       }
-      throttle.flush(id, (message) => onMessage(message));
-      onMessage({
-        type: "done",
-        id,
-        filename: path.basename(savedPath),
-        savedPath,
-      });
+      finishDownload(savedPaths);
       return;
     }
 
@@ -730,6 +772,7 @@ function startDownload({ id, url, preset, onMessage }) {
 module.exports = {
   PRESETS,
   PRESET_ARGS,
+  isPurePlaylistUrl,
   validateInput,
   buildArgs,
   buildFFmpegArgs,

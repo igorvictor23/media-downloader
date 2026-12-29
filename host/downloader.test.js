@@ -164,24 +164,32 @@ test("buildVideoOnlyDestination cria destino mp4 sem colisao", () => {
   );
 });
 
-test("rejeita URL pura de playlist sem identificador de video", () => {
-  assert.throws(
-    () => validateInput(
-      "https://www.youtube.com/playlist?list=PL123",
-      "mp4_best"
-    ),
-    (error) =>
-      error.code === "INVALID_URL" &&
-      /playlist/i.test(error.message) &&
-      /individual/i.test(error.message)
+test("aceita URL pura de playlist e configura subpasta e --yes-playlist", () => {
+  const url = "https://www.youtube.com/playlist?list=PL123";
+  assert.doesNotThrow(() => validateInput(url, "mp4_best"));
+
+  const args = buildArgs(url, "mp4_720");
+  assert.ok(args.includes("--yes-playlist"));
+  assert.ok(args.includes("--ignore-errors"));
+  assert.ok(!args.includes("--no-playlist"));
+
+  const outputIndex = args.indexOf("-o");
+  assert.notEqual(outputIndex, -1);
+  assert.equal(
+    args[outputIndex + 1],
+    "%(playlist_title,playlist|Playlist)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s"
   );
 });
 
-test("aceita URL de video com parametro list de playlist ou Mix", () => {
-  assert.doesNotThrow(() => validateInput(
-    "https://www.youtube.com/watch?v=abc123&list=RDabc123&start_radio=1",
-    "mp4_best"
-  ));
+test("aceita URL de video com parametro list de playlist ou Mix e mantem --no-playlist", () => {
+  const url = "https://www.youtube.com/watch?v=abc123&list=RDabc123&start_radio=1";
+  assert.doesNotThrow(() => validateInput(url, "mp4_best"));
+
+  const args = buildArgs(url, "mp4_best");
+  assert.ok(args.includes("--no-playlist"));
+  assert.ok(!args.includes("--yes-playlist"));
+  assert.ok(!args.includes("--ignore-errors"));
+  assert.ok(!args.includes("-o"));
 });
 
 test("filtra progresso no erro, prioriza ERROR e limita a mensagem", () => {
